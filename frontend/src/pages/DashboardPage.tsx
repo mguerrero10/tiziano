@@ -1,13 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import { AppointmentBadgeLegend, AppointmentBadges } from '../components/AppointmentBadges'
+import {
+  AppointmentMethodBadge,
+  AppointmentPaymentBadge,
+  AppointmentStatusBadge,
+} from '../components/AppointmentBadges'
 import { DashboardInsights, type DashboardInsightsData } from '../components/DashboardInsights'
 import { apiErrorMessage, apiGet } from '../lib/api'
+import { defaultDashboardRange } from '../lib/dashboardDates'
 import { hasBookingModules, hasModule } from '../lib/modules'
 
 type DashboardData = {
   salon: { name: string; slug: string; timezone: string; role: string }
+  period?: { from: string; to: string }
   stats: { today: number; upcoming: number; customers: number; visits?: number }
   insights?: DashboardInsightsData
   modules: Array<{ key: string; name: string }>
@@ -25,22 +31,37 @@ type DashboardData = {
 
 export function DashboardPage() {
   const { session, me } = useAuth()
+  const [from, setFrom] = useState(() => defaultDashboardRange().from)
+  const [to, setTo] = useState(() => defaultDashboardRange().to)
   const [data, setData] = useState<DashboardData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const showBooking = hasBookingModules(me?.enabledModules)
   const showProducts = hasModule(me?.enabledModules, 'products')
 
   useEffect(() => {
-    if (!session) return
-    apiGet<DashboardData>('/api/dashboard', session.access_token)
-      .then(setData)
+    if (!session || !from || !to || from > to) return
+
+    let active = true
+    const query = new URLSearchParams({ from, to })
+    apiGet<DashboardData>(`/api/dashboard?${query}`, session.access_token)
+      .then((response) => {
+        if (!active) return
+        setData(response)
+        setError(null)
+      })
       .catch((reason: unknown) => {
+        if (!active) return
         setError(apiErrorMessage(reason))
       })
-  }, [session])
+
+    return () => {
+      active = false
+    }
+  }, [session, from, to])
 
   if (!session) return null
 
+  const activePeriod = data?.period ?? { from, to }
   const dateFormatter = new Intl.DateTimeFormat('es-AR', {
     weekday: 'short',
     day: '2-digit',
@@ -64,16 +85,30 @@ export function DashboardPage() {
             </div>
           ) : null}
         </div>
-        <div className="acciones-header-panel">
-          {data && showBooking ? (
-            <Link className="secundario" to={`/s/${data.salon.slug}`}>
-              Web reservas
-            </Link>
-          ) : null}
-          {data && showProducts && me?.salon?.storeEnabled !== false ? (
-            <Link className="secundario" to={`/s/${data.salon.slug}/tienda`}>
-              Tienda pública
-            </Link>
+        <div className="dashboard-header-derecha">
+          <div className="acciones-header-panel">
+            {data && showBooking ? (
+              <Link className="secundario" to={`/s/${data.salon.slug}`}>
+                Web reservas
+              </Link>
+            ) : null}
+            {data && showProducts && me?.salon?.storeEnabled !== false ? (
+              <Link className="secundario" to={`/s/${data.salon.slug}/tienda`}>
+                Tienda pública
+              </Link>
+            ) : null}
+          </div>
+          {showBooking ? (
+            <div className="dashboard-filtros" aria-label="Filtro por rango de fechas">
+              <label>
+                Desde
+                <input type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+              </label>
+              <label>
+                Hasta
+                <input type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+              </label>
+            </div>
           ) : null}
         </div>
       </section>
@@ -110,32 +145,45 @@ export function DashboardPage() {
           <section className="tarjeta-panel">
             <div className="tarjeta-panel-header">
               <div>
-                <h2>Próximos turnos</h2>
-                <AppointmentBadgeLegend />
+                <h2>Turnos del período</h2>
               </div>
             </div>
 
             {data.appointments.length ? (
-              <div className="turno-lista turno-lista-desplazamiento personalizado-desplazamiento">
-                {data.appointments.map((appointment) => (
-                  <article className="turno-fila" key={appointment.id}>
-                    <time>{dateFormatter.format(new Date(appointment.startsAt))}</time>
-                    <div>
-                      <strong>{appointment.customerName}</strong>
-                      <span>{appointment.serviceName}</span>
-                    </div>
-                    <span className="turno-profesionales">{appointment.staffName}</span>
-                    <AppointmentBadges
-                      status={appointment.status}
-                      paymentMethod={appointment.paymentMethod}
-                      paymentStatus={appointment.paymentStatus}
-                    />
-                  </article>
-                ))}
+              <div className="dashboard-turnos-envoltura personalizado-desplazamiento">
+                <table className="dashboard-turnos-tabla">
+                  <thead>
+                    <tr>
+                      <th>Reserva</th>
+                      <th>Cliente</th>
+                      <th>Profesional</th>
+                      <th>Método de pago</th>
+                      <th>Estado de pago</th>
+                      <th>Estado de turno</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.appointments.map((appointment) => (
+                      <tr key={appointment.id}>
+                        <td className="dashboard-turnos-fecha">
+                          <time>{dateFormatter.format(new Date(appointment.startsAt))}</time>
+                        </td>
+                        <td className="dashboard-turnos-cliente">
+                          <strong>{appointment.customerName}</strong>
+                          <span>{appointment.serviceName}</span>
+                        </td>
+                        <td className="dashboard-turnos-profesional">{appointment.staffName}</td>
+                        <td><AppointmentMethodBadge paymentMethod={appointment.paymentMethod} /></td>
+                        <td><AppointmentPaymentBadge paymentStatus={appointment.paymentStatus} /></td>
+                        <td><AppointmentStatusBadge status={appointment.status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             ) : (
               <div className="vacio-situacion">
-                <h2>Sin próximos turnos</h2>
+                <h2>Sin turnos en este período</h2>
               </div>
             )}
           </section>
@@ -143,6 +191,7 @@ export function DashboardPage() {
           {data.insights ? (
             <DashboardInsights
               insights={data.insights}
+              period={activePeriod}
               timezone={data.salon.timezone}
               showProducts={showProducts}
             />

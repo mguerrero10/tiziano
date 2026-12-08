@@ -1,30 +1,14 @@
-const METHOD_LABELS: Record<string, string> = {
-  mercadopago: 'Mercado Pago',
-  salon: 'En el salón',
+const PAYMENT_STATES: Record<string, { label: string; className: string }> = {
+  paid: { label: 'Pagado', className: 'estado-pagado' },
+  refunded: { label: 'Reembolsado', className: 'estado-cancelado' },
 }
 
-const PAYMENT_LABELS: Record<string, string> = {
-  paid: 'Pagado',
-  pending: 'Pago pendiente',
-  unpaid: 'Pago pendiente',
-  failed: 'Pago pendiente',
-  refunded: 'Reembolsado',
-}
-
-const STATUS_LABELS: Record<string, string> = {
-  pending: 'Pendiente',
-  confirmed: 'Confirmado',
-  cancelled: 'Cancelado',
-  completed: 'Completado',
-  no_show: 'No vino',
-}
-
-const STATUS_CLASSES: Record<string, string> = {
-  pending: 'estado-pendiente',
-  confirmed: 'estado-confirmado',
-  cancelled: 'estado-cancelado',
-  completed: 'estado-completado',
-  no_show: 'estado-ausente',
+const APPOINTMENT_STATES: Record<string, { label: string; className: string }> = {
+  pending: { label: 'Pendiente', className: 'estado-pendiente' },
+  confirmed: { label: 'Confirmado', className: 'estado-confirmado' },
+  cancelled: { label: 'Cancelado', className: 'estado-cancelado' },
+  completed: { label: 'Completado', className: 'estado-completado' },
+  no_show: { label: 'No vino', className: 'estado-ausente' },
 }
 
 type AppointmentBadgesProps = {
@@ -33,26 +17,46 @@ type AppointmentBadgesProps = {
   paymentStatus?: string | null
 }
 
+export function AppointmentMethodBadge({ paymentMethod }: { paymentMethod?: string | null }) {
+  const isMercadoPago = paymentMethod === 'mercadopago'
+  return (
+    <span className={`estado etiqueta-tipo etiqueta-tipo-metodo estado-metodo-${isMercadoPago ? 'mercadopago' : 'salon'}`}>
+      {isMercadoPago ? 'Mercado Pago' : 'En el salón'}
+    </span>
+  )
+}
+
+export function AppointmentPaymentBadge({ paymentStatus }: { paymentStatus?: string | null }) {
+  const state = (paymentStatus && PAYMENT_STATES[paymentStatus]) || {
+    label: 'Pago pendiente',
+    className: 'estado-pendiente',
+  }
+  return (
+    <span className={`estado etiqueta-tipo etiqueta-tipo-pago ${state.className}`}>
+      {state.label}
+    </span>
+  )
+}
+
+export function AppointmentStatusBadge({ status }: { status: string }) {
+  const state = APPOINTMENT_STATES[status]
+  return (
+    <span className={`estado etiqueta-tipo etiqueta-tipo-turno ${state?.className ?? ''}`}>
+      {state?.label ?? status}
+    </span>
+  )
+}
+
 export function AppointmentBadges({
   status,
   paymentMethod,
   paymentStatus,
 }: AppointmentBadgesProps) {
-  const method = paymentMethod === 'mercadopago' ? 'mercadopago' : 'salon'
-  const paid = paymentStatus === 'paid'
-  const refunded = paymentStatus === 'refunded'
-
   return (
     <span className="turno-etiquetas">
-      <span className={`estado etiqueta-tipo etiqueta-tipo-metodo estado-metodo-${method}`}>
-        {METHOD_LABELS[method]}
-      </span>
-      <span className={`estado etiqueta-tipo etiqueta-tipo-pago ${paid ? 'estado-pagado' : refunded ? 'estado-cancelado' : 'estado-pendiente'}`}>
-        {PAYMENT_LABELS[paymentStatus ?? 'unpaid'] ?? 'Pago pendiente'}
-      </span>
-      <span className={`estado etiqueta-tipo etiqueta-tipo-turno ${STATUS_CLASSES[status] ?? ''}`}>
-        {STATUS_LABELS[status] ?? status}
-      </span>
+      <AppointmentMethodBadge paymentMethod={paymentMethod} />
+      <AppointmentPaymentBadge paymentStatus={paymentStatus} />
+      <AppointmentStatusBadge status={status} />
     </span>
   )
 }

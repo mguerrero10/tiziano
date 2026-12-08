@@ -1,5 +1,3 @@
-import { formatDashboardPeriod } from '../lib/dashboardDates'
-
 export type DashboardInsightsData = {
   topCustomers: Array<{ name: string; visits: number; lastVisitAt: string }>
   appointmentsByDay: Array<{ day: string; count: number }>
@@ -11,15 +9,13 @@ export type DashboardInsightsData = {
 
 type Props = {
   insights: DashboardInsightsData
+  period: { from: string; to: string }
   timezone: string
   showProducts: boolean
 }
 
-export function DashboardInsights({ insights, timezone, showProducts }: Props) {
-  const endDay = insights.appointmentsByDay.at(-1)?.day
-  const period14 = formatDashboardPeriod(13, timezone, endDay)
-  const period30 = formatDashboardPeriod(30, timezone, endDay)
-  const period90 = formatDashboardPeriod(90, timezone, endDay)
+export function DashboardInsights({ insights, period, timezone, showProducts }: Props) {
+  const spansMultipleMonths = period.from.slice(0, 7) !== period.to.slice(0, 7)
   const todayKey = new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
     year: 'numeric',
@@ -39,7 +35,7 @@ export function DashboardInsights({ insights, timezone, showProducts }: Props) {
         <div className="tarjeta-panel-header">
           <div>
             <h2>Clientes que más asisten</h2>
-            <p>{period90} · Turnos confirmados</p>
+            <p>Turnos confirmados</p>
           </div>
         </div>
         {insights.topCustomers.length ? (
@@ -66,12 +62,12 @@ export function DashboardInsights({ insights, timezone, showProducts }: Props) {
         <div className="tarjeta-panel-header">
           <div>
             <h2>Turnos por día</h2>
-            <p>{period14} · Sin cancelados</p>
+            <p>Sin cancelados</p>
           </div>
         </div>
         <ColumnChart
           points={insights.appointmentsByDay.map((point) => {
-            const label = formatDayLabel(point.day)
+            const label = formatDayLabel(point.day, spansMultipleMonths)
             return {
               key: point.day,
               value: point.count,
@@ -88,7 +84,6 @@ export function DashboardInsights({ insights, timezone, showProducts }: Props) {
         <div className="tarjeta-panel-header">
           <div>
             <h2>Servicios más pedidos</h2>
-            <p>{period30}</p>
           </div>
         </div>
         <RankBars
@@ -105,7 +100,7 @@ export function DashboardInsights({ insights, timezone, showProducts }: Props) {
         <div className="tarjeta-panel-header">
           <div>
             <h2>Horarios con más demanda</h2>
-            <p>{period30} · Hora del salón</p>
+            <p>Hora del salón</p>
           </div>
         </div>
         <ColumnChart
@@ -122,7 +117,6 @@ export function DashboardInsights({ insights, timezone, showProducts }: Props) {
         <div className="tarjeta-panel-header">
           <div>
             <h2>Profesionales con más turnos</h2>
-            <p>{period30}</p>
           </div>
         </div>
         <RankBars
@@ -140,7 +134,7 @@ export function DashboardInsights({ insights, timezone, showProducts }: Props) {
           <div className="tarjeta-panel-header">
             <div>
               <h2>Productos más vendidos</h2>
-              <p>{period30} · Pagados</p>
+              <p>Pagados</p>
             </div>
           </div>
           <RankBars
@@ -195,8 +189,13 @@ function ColumnChart({
   if (!points.length || total === 0) return <p className="indicador-vacio">{empty}</p>
   const max = Math.max(...points.map((point) => point.value), 1)
 
+  const scrollable = points.length > 14
+
   return (
-    <div className="indicador-columnas" role="list">
+    <div
+      className={scrollable ? 'indicador-columnas es-desplazable personalizado-desplazamiento' : 'indicador-columnas'}
+      role="list"
+    >
       {points.map((point) => (
         <div
           className={point.current ? 'indicador-columnas-elemento esta-actual' : 'indicador-columnas-elemento'}
@@ -226,9 +225,12 @@ function barWidth(value: number, values: number[]) {
   return Math.max((value / max) * 100, 6)
 }
 
-function formatDayLabel(isoDate: string) {
+function formatDayLabel(isoDate: string, includeMonth: boolean) {
   const [year, month, day] = isoDate.split('-').map(Number)
   const date = new Date(year, month - 1, day)
   const weekday = new Intl.DateTimeFormat('es-AR', { weekday: 'short' }).format(date).replace('.', '')
-  return { weekday, day: String(day) }
+  return {
+    weekday,
+    day: includeMonth ? `${day}/${month}` : String(day),
+  }
 }

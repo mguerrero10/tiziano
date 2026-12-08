@@ -1236,6 +1236,15 @@ code {
   margin-top: 18px;
 }
 
+.indicador-columnas.es-desplazable {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.indicador-columnas.es-desplazable .indicador-columnas-elemento {
+  flex: 0 0 32px;
+}
+
 .indicador-columnas-elemento {
   flex: 1;
   min-width: 0;
@@ -4866,4 +4875,106 @@ a.primary.primary-claro:hover {
     width: 100%;
     justify-content: flex-start;
   }
+}
+
+.dashboard-header-derecha {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.dashboard-filtros label {
+  display: grid;
+  gap: 4px;
+  color: #7a6a60;
+  font-size: 0.7rem;
+  font-weight: 650;
+}
+
+.dashboard-filtros input[type="date"] {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #2b211c1c;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #2b211c;
+  font: 400 0.78rem "Inter";
+}
+
+@media (max-width: 720px) {
+  .dashboard-header-derecha {
+    align-items: flex-start;
+  }
+
+  .dashboard-filtros {
+    justify-content: flex-start;
+  }
+}
+
+.dashboard-turnos-envoltura {
+  margin-top: 14px;
+  max-height: 270px;
+  overflow: auto;
+}
+
+.dashboard-turnos-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.dashboard-turnos-tabla th,
+.dashboard-turnos-tabla td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #2b211c1c;
+  vertical-align: middle;
+}
+
+.dashboard-turnos-tabla th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #fffaf6;
+  color: #7a6a60;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dashboard-turnos-tabla tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.dashboard-turnos-fecha,
+.dashboard-turnos-profesional {
+  color: #7a6a60;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dashboard-turnos-cliente strong,
+.dashboard-turnos-cliente span {
+  display: block;
+}
+
+.dashboard-turnos-cliente strong {
+  font-size: 13px;
+}
+
+.dashboard-turnos-cliente span {
+  margin-top: 2px;
+  color: #7a6a60;
+  font-size: 12px;
 }

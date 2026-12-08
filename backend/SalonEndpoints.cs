@@ -273,6 +273,8 @@ public static partial class SalonEndpoints
                 cancellationToken: cancellationToken));
 
     private static async Task<IResult> GetDashboard(
+        DateOnly? from,
+        DateOnly? to,
         ClaimsPrincipal user,
         IDbConnectionFactory db,
         CancellationToken cancellationToken)
@@ -299,7 +301,8 @@ public static partial class SalonEndpoints
                 select count(*)::int
                 from public.appointments a
                 where a.salon_id = s.id
-                  and a.starts_at >= now()
+                  and a.starts_at >= @RangeStart
+                  and a.starts_at < @RangeEnd
                   and a.status in ('pending', 'confirmed')
               ) as "Upcoming",
               (
@@ -312,8 +315,8 @@ public static partial class SalonEndpoints
                 from public.appointments a
                 where a.salon_id = s.id
                   and a.status in ('confirmed', 'completed')
-                  and a.starts_at <= now()
-                  and a.starts_at >= now() - interval '30 days'
+                  and a.starts_at >= @RangeStart
+                  and a.starts_at < @RangeEnd
               ) as "Visits"
             from public.salons s
             where s.id = @SalonId;
@@ -328,10 +331,11 @@ public static partial class SalonEndpoints
             join public.services sv on sv.id = a.service_id
             join public.staff st on st.id = a.staff_id
             where a.salon_id = @SalonId
-              and a.starts_at >= now() - interval '2 hours'
-              and a.status in ('pending', 'confirmed')
-            order by a.starts_at
-            limit 12;
+              and a.starts_at >= @RangeStart
+              and a.starts_at < @RangeEnd
+              and a.status <> 'cancelled'
+            order by a.starts_at desc
+            limit 50;
 
             select c.name as "Name",
                    count(*)::int as "Visits",
@@ -340,8 +344,8 @@ public static partial class SalonEndpoints
             join public.customers c on c.id = a.customer_id
             where a.salon_id = @SalonId
               and a.status in ('confirmed', 'completed')
-              and a.starts_at <= now()
-              and a.starts_at >= now() - interval '90 days'
+              and a.starts_at >= @RangeStart
+              and a.starts_at < @RangeEnd
             group by c.id, c.name
             order by count(*) desc, max(a.starts_at) desc
             limit 6;
@@ -349,8 +353,8 @@ public static partial class SalonEndpoints
             select to_char(d.day::date, 'YYYY-MM-DD') as "Day",
                    count(a.id)::int as "Count"
             from generate_series(
-                   ((now() at time zone @Timezone)::date - 13),
-                   (now() at time zone @Timezone)::date,
+                   @FromDate::date,
+                   @ToDate::date,
                    interval '1 day'
                  ) as d(day)
             left join public.appointments a
@@ -365,7 +369,8 @@ public static partial class SalonEndpoints
             join public.services sv on sv.id = a.service_id
             where a.salon_id = @SalonId
               and a.status <> 'cancelled'
-              and a.starts_at >= now() - interval '30 days'
+              and a.starts_at >= @RangeStart
+              and a.starts_at < @RangeEnd
             group by sv.id, sv.name
             order by count(*) desc, sv.name
             limit 6;
@@ -375,7 +380,8 @@ public static partial class SalonEndpoints
             from public.appointments a
             where a.salon_id = @SalonId
               and a.status <> 'cancelled'
-              and a.starts_at >= now() - interval '30 days'
+              and a.starts_at >= @RangeStart
+              and a.starts_at < @RangeEnd
             group by 1
             order by 1;
 
@@ -384,7 +390,8 @@ public static partial class SalonEndpoints
             join public.appointments a
               on a.staff_id = st.id
              and a.status <> 'cancelled'
-             and a.starts_at >= now() - interval '30 days'
+             and a.starts_at >= @RangeStart
+             and a.starts_at < @RangeEnd
             where st.salon_id = @SalonId
             group by st.id, st.display_name
             order by count(a.id) desc, st.display_name
@@ -410,6 +417,20 @@ public static partial class SalonEndpoints
             return Results.NotFound(new { message = "Tu usuario todavía no pertenece a una peluquería." });
         }
 
+        var zone = ResolveTimeZone(salon.Timezone);
+        var salonToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+        var end = to ?? salonToday;
+        var start = from ?? end.AddDays(-29);
+        if (start > end || end.DayNumber - start.DayNumber > 366)
+        {
+            return Results.BadRequest(new { message = "El rango de fechas debe ser válido y no superar un año." });
+        }
+
+        var rangeStart = ToUtc(start, TimeOnly.MinValue, zone);
+        var rangeEnd = ToUtc(end.AddDays(1), TimeOnly.MinValue, zone);
+        var fromDate = start.ToString("yyyy-MM-dd");
+        var toDate = end.ToString("yyyy-MM-dd");
+
         DashboardStats stats;
         List<AppointmentListItem> appointments;
         List<DashboardCustomerPoint> topCustomers;
@@ -420,7 +441,15 @@ public static partial class SalonEndpoints
         using (var result = await connection.QueryMultipleAsync(
             new CommandDefinition(
                 sql,
-                new { SalonId = salon.Id, Timezone = salon.Timezone },
+                new
+                {
+                    SalonId = salon.Id,
+                    Timezone = salon.Timezone,
+                    RangeStart = rangeStart,
+                    RangeEnd = rangeEnd,
+                    FromDate = fromDate,
+                    ToDate = toDate,
+                },
                 cancellationToken: cancellationToken)))
         {
             stats = await result.ReadSingleAsync<DashboardStats>();
@@ -432,7 +461,7 @@ public static partial class SalonEndpoints
             topStaff = (await result.ReadAsync<DashboardRankPoint>()).AsList();
         }
 
-        var topProducts = await ReadTopProductsAsync(connection, salon.Id, cancellationToken);
+        var topProducts = await ReadTopProductsAsync(connection, salon.Id, rangeStart, rangeEnd, cancellationToken);
         var modules = (await connection.QueryAsync<SalonModuleItem>(
             new CommandDefinition(
                 """
@@ -447,6 +476,7 @@ public static partial class SalonEndpoints
         return Results.Ok(new
         {
             salon,
+            period = new { from = fromDate, to = toDate },
             stats,
             appointments,
             modules,
@@ -2753,6 +2783,8 @@ public static partial class SalonEndpoints
     private static async Task<List<DashboardRankPoint>> ReadTopProductsAsync(
         NpgsqlConnection connection,
         Guid salonId,
+        DateTime rangeStart,
+        DateTime rangeEnd,
         CancellationToken cancellationToken)
     {
         try
@@ -2765,12 +2797,13 @@ public static partial class SalonEndpoints
                     join public.product_order_items i on i.order_id = o.id
                     where o.salon_id = @SalonId
                       and o.payment_status = 'paid'
-                      and o.created_at >= now() - interval '30 days'
+                      and coalesce(o.paid_at, o.created_at) >= @RangeStart
+                      and coalesce(o.paid_at, o.created_at) < @RangeEnd
                     group by i.product_id, i.product_name
                     order by sum(i.quantity) desc, i.product_name
                     limit 6
                     """,
-                    new { SalonId = salonId },
+                    new { SalonId = salonId, RangeStart = rangeStart, RangeEnd = rangeEnd },
                     cancellationToken: cancellationToken))).AsList();
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UndefinedTable)
