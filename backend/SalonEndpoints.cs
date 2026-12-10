@@ -929,7 +929,11 @@ public static partial class SalonEndpoints
                        coalesce(
                          string_agg(distinct sv.name, ', ' order by sv.name),
                          ''
-                       ) as "ServiceNames"
+                       ) as "ServiceNames",
+                       coalesce(
+                         array_agg(distinct sv.id) filter (where sv.id is not null),
+                         array[]::uuid[]
+                       ) as "ServiceIds"
                 from public.staff st
                 left join public.profiles p on p.id = st.user_id
                 left join public.staff_services ss on ss.staff_id = st.id
@@ -1049,27 +1053,7 @@ public static partial class SalonEndpoints
                     cancellationToken: cancellationToken));
         }
 
-        var created = await connection.QuerySingleAsync<StaffListItem>(
-            new CommandDefinition(
-                """
-                select st.id as "Id",
-                       st.display_name as "DisplayName",
-                       st.active as "Active",
-                       p.email as "Email",
-                       coalesce(
-                         string_agg(distinct sv.name, ', ' order by sv.name),
-                         ''
-                       ) as "ServiceNames"
-                from public.staff st
-                left join public.profiles p on p.id = st.user_id
-                left join public.staff_services ss on ss.staff_id = st.id
-                left join public.services sv on sv.id = ss.service_id and sv.active
-                where st.id = @Id and st.salon_id = @SalonId
-                group by st.id, st.display_name, st.active, p.email
-                """,
-                new { Id = staffId, SalonId = salonId },
-                transaction,
-                cancellationToken: cancellationToken));
+        var created = await GetStaffByIdAsync(connection, transaction, salonId.Value, staffId, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return Results.Ok(created);
@@ -1082,16 +1066,19 @@ public static partial class SalonEndpoints
         IDbConnectionFactory db,
         CancellationToken cancellationToken)
     {
-        if (request.Active is null)
+        var displayName = request.DisplayName is null ? null : NullIfEmpty(request.DisplayName);
+        if (request.Active is null && request.DisplayName is null && request.ServiceIds is null)
         {
             return Results.BadRequest(new { message = "Indicá qué querés actualizar." });
         }
 
-        var salonId = await GetSalonId(user, db, cancellationToken);
-        if (salonId is null)
+        if (request.DisplayName is not null && displayName is null)
         {
-            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+            return Results.BadRequest(new { message = "Indicá el nombre del profesional." });
         }
+
+        var salonId = (await GetSalonId(user, db, cancellationToken))!.Value;
+        var serviceIds = request.ServiceIds?.Where(serviceId => serviceId != Guid.Empty).Distinct().ToArray();
 
         await using var connection = (NpgsqlConnection)db.Create();
         await connection.OpenAsync(cancellationToken);
@@ -1099,12 +1086,7 @@ public static partial class SalonEndpoints
 
         var current = await connection.QuerySingleOrDefaultAsync<BoolValue>(
             new CommandDefinition(
-                """
-                select active as "Value"
-                from public.staff
-                where id = @Id and salon_id = @SalonId
-                for update
-                """,
+                "select active as \"Value\" from public.staff where id = @Id and salon_id = @SalonId for update",
                 new { Id = id, SalonId = salonId },
                 transaction,
                 cancellationToken: cancellationToken));
@@ -1114,16 +1096,11 @@ public static partial class SalonEndpoints
             return Results.NotFound(new { message = "Profesional no encontrado." });
         }
 
-        if (!request.Active.Value && current.Value)
+        if (request.Active is false && current.Value)
         {
             var otherActive = await connection.ExecuteScalarAsync<bool>(
                 new CommandDefinition(
-                    """
-                    select exists (
-                      select 1 from public.staff
-                      where salon_id = @SalonId and active and id <> @Id
-                    )
-                    """,
+                    "select exists (select 1 from public.staff where salon_id = @SalonId and active and id <> @Id)",
                     new { Id = id, SalonId = salonId },
                     transaction,
                     cancellationToken: cancellationToken));
@@ -1134,28 +1111,88 @@ public static partial class SalonEndpoints
             }
         }
 
+        try
+        {
+            await connection.ExecuteAsync(
+                new CommandDefinition(
+                    """
+                    update public.staff
+                    set active = coalesce(@Active, active),
+                        display_name = coalesce(@DisplayName, display_name)
+                    where id = @Id and salon_id = @SalonId
+                    """,
+                    new { Id = id, SalonId = salonId, request.Active, DisplayName = displayName },
+                    transaction,
+                    cancellationToken: cancellationToken));
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            return Results.BadRequest(new { message = "No se pudo actualizar el profesional. Probá con otro nombre." });
+        }
+
+        if (serviceIds is not null)
+        {
+            await ReplaceStaffServicesAsync(connection, transaction, salonId, id, serviceIds, cancellationToken);
+        }
+
+        var updated = await GetStaffByIdAsync(connection, transaction, salonId, id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(updated);
+    }
+
+    private static async Task ReplaceStaffServicesAsync(
+        NpgsqlConnection connection,
+        IDbTransaction transaction,
+        Guid salonId,
+        Guid staffId,
+        Guid[] serviceIds,
+        CancellationToken cancellationToken)
+    {
         await connection.ExecuteAsync(
             new CommandDefinition(
                 """
-                update public.staff
-                set active = @Active
-                where id = @Id and salon_id = @SalonId
+                delete from public.staff_services
+                where staff_id = @StaffId
+                  and service_id in (select id from public.services where salon_id = @SalonId and active)
                 """,
-                new { Id = id, SalonId = salonId, Active = request.Active.Value },
+                new { StaffId = staffId, SalonId = salonId },
                 transaction,
                 cancellationToken: cancellationToken));
 
-        var updated = await connection.QuerySingleAsync<StaffListItem>(
+        if (serviceIds.Length == 0)
+        {
+            return;
+        }
+
+        await connection.ExecuteAsync(
+            new CommandDefinition(
+                """
+                insert into public.staff_services (staff_id, service_id)
+                select @StaffId, sv.id
+                from public.services sv
+                where sv.salon_id = @SalonId and sv.id = any(@ServiceIds)
+                on conflict do nothing
+                """,
+                new { StaffId = staffId, SalonId = salonId, ServiceIds = serviceIds },
+                transaction,
+                cancellationToken: cancellationToken));
+    }
+
+    private static Task<StaffListItem> GetStaffByIdAsync(
+        NpgsqlConnection connection,
+        IDbTransaction transaction,
+        Guid salonId,
+        Guid staffId,
+        CancellationToken cancellationToken) =>
+        connection.QuerySingleAsync<StaffListItem>(
             new CommandDefinition(
                 """
                 select st.id as "Id",
                        st.display_name as "DisplayName",
                        st.active as "Active",
                        p.email as "Email",
-                       coalesce(
-                         string_agg(distinct sv.name, ', ' order by sv.name),
-                         ''
-                       ) as "ServiceNames"
+                       coalesce(string_agg(distinct sv.name, ', ' order by sv.name), '') as "ServiceNames",
+                       coalesce(array_agg(distinct sv.id) filter (where sv.id is not null), array[]::uuid[]) as "ServiceIds"
                 from public.staff st
                 left join public.profiles p on p.id = st.user_id
                 left join public.staff_services ss on ss.staff_id = st.id
@@ -1163,13 +1200,9 @@ public static partial class SalonEndpoints
                 where st.id = @Id and st.salon_id = @SalonId
                 group by st.id, st.display_name, st.active, p.email
                 """,
-                new { Id = id, SalonId = salonId },
+                new { Id = staffId, SalonId = salonId },
                 transaction,
                 cancellationToken: cancellationToken));
-
-        await transaction.CommitAsync(cancellationToken);
-        return Results.Ok(updated);
-    }
 
     private static async Task<IResult> GetAppointments(
         ClaimsPrincipal user,
@@ -2869,12 +2902,15 @@ public static partial class SalonEndpoints
         string? Email,
         int AppointmentCount,
         DateTime? LastAppointmentAt);
-    private sealed record StaffListItem(
-        Guid Id,
-        string DisplayName,
-        bool Active,
-        string? Email,
-        string ServiceNames);
+    private sealed class StaffListItem
+    {
+        public Guid Id { get; init; }
+        public string DisplayName { get; init; } = "";
+        public bool Active { get; init; }
+        public string? Email { get; init; }
+        public string ServiceNames { get; init; } = "";
+        public Guid[] ServiceIds { get; init; } = [];
+    }
     private sealed record PublicSalon(
         Guid Id,
         string Name,
@@ -2983,7 +3019,10 @@ public sealed record UpdateSalonStoreRequest(bool? StoreEnabled);
 
 public sealed record CreateStaffRequest(string? DisplayName, Guid[]? ServiceIds);
 
-public sealed record UpdateStaffRequest(bool? Active);
+public sealed record UpdateStaffRequest(
+    bool? Active = null,
+    string? DisplayName = null,
+    Guid[]? ServiceIds = null);
 
 public sealed record CreateProductRequest(
     string? Name,

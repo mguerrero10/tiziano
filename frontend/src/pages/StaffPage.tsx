@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Loader2, Pencil, UserCheck, UserX } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { apiGet, apiPatch, apiPost } from '../lib/api'
 
@@ -8,6 +9,7 @@ type StaffMember = {
   active: boolean
   email: string | null
   serviceNames: string
+  serviceIds: string[]
 }
 
 type ServiceOption = {
@@ -26,10 +28,20 @@ export function StaffPage() {
   const [saving, setSaving] = useState(false)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState<StaffMember | null>(null)
   const [displayName, setDisplayName] = useState('')
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([])
 
   const activeServices = services.filter((service) => service.active)
+  const normalizedDisplayName = displayName.trim().toLowerCase()
+  const isDuplicateStaffName = Boolean(
+    normalizedDisplayName
+    && staff.some(
+      (person) =>
+        person.id !== editing?.id
+        && person.displayName.trim().toLowerCase() === normalizedDisplayName,
+    ),
+  )
 
   useEffect(() => {
     if (!session) return
@@ -48,9 +60,39 @@ export function StaffPage() {
       .finally(() => setLoading(false))
   }, [session])
 
+  useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(null), 4000)
+    return () => window.clearTimeout(timer)
+  }, [message])
+
+  useEffect(() => {
+    if (!modalOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) {
+        setModalOpen(false)
+        setEditing(null)
+        setDisplayName('')
+        setSelectedServiceIds([])
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [modalOpen, saving])
+
   function openCreate() {
+    setEditing(null)
     setDisplayName('')
     setSelectedServiceIds(activeServices.map((service) => service.id))
+    setError(null)
+    setMessage(null)
+    setModalOpen(true)
+  }
+
+  function openEdit(person: StaffMember) {
+    setEditing(person)
+    setDisplayName(person.displayName)
+    setSelectedServiceIds(person.serviceIds ?? [])
     setError(null)
     setMessage(null)
     setModalOpen(true)
@@ -59,6 +101,7 @@ export function StaffPage() {
   function closeModal() {
     if (saving) return
     setModalOpen(false)
+    setEditing(null)
     setDisplayName('')
     setSelectedServiceIds([])
   }
@@ -76,10 +119,7 @@ export function StaffPage() {
     if (!session) return
 
     const name = displayName.trim()
-    if (!name) {
-      setError('Indicá el nombre del profesional.')
-      return
-    }
+    if (!name || isDuplicateStaffName) return
     if (activeServices.length > 0 && selectedServiceIds.length === 0) {
       setError('Elegí al menos un servicio.')
       return
@@ -89,19 +129,39 @@ export function StaffPage() {
     setError(null)
     setMessage(null)
     try {
-      const created = await apiPost<StaffMember>('/api/staff', session.access_token, {
-        displayName: name,
-        serviceIds: selectedServiceIds,
-      })
-      setStaff((current) =>
-        [...current, created].sort((a, b) => a.displayName.localeCompare(b.displayName, 'es')),
-      )
-      setMessage('Profesional agregado.')
+      if (editing) {
+        const updated = await apiPatch<StaffMember>(`/api/staff/${editing.id}`, session.access_token, {
+          displayName: name,
+          serviceIds: selectedServiceIds,
+        })
+        setStaff((current) =>
+          current
+            .map((item) => (item.id === updated.id ? updated : item))
+            .sort((a, b) => a.displayName.localeCompare(b.displayName, 'es')),
+        )
+        setMessage('Profesional actualizado.')
+      } else {
+        const created = await apiPost<StaffMember>('/api/staff', session.access_token, {
+          displayName: name,
+          serviceIds: selectedServiceIds,
+        })
+        setStaff((current) =>
+          [...current, created].sort((a, b) => a.displayName.localeCompare(b.displayName, 'es')),
+        )
+        setMessage('Profesional agregado.')
+      }
       setModalOpen(false)
+      setEditing(null)
       setDisplayName('')
       setSelectedServiceIds([])
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudo agregar el profesional.')
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : editing
+            ? 'No se pudo actualizar el profesional.'
+            : 'No se pudo agregar el profesional.',
+      )
     } finally {
       setSaving(false)
     }
@@ -162,14 +222,32 @@ export function StaffPage() {
                     {person.active ? 'Activo' : 'Inactivo'}
                   </span>
                 </span>
-                <span>
+                <span className="profesionales-acciones">
                   <button
                     type="button"
-                    className="secundario"
+                    className="secundario boton-icono-accion"
                     disabled={togglingId === person.id}
+                    title="Editar"
+                    aria-label={`Editar a ${person.displayName}`}
+                    onClick={() => openEdit(person)}
+                  >
+                    <Pencil size={15} strokeWidth={1.8} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={`secundario boton-icono-accion ${person.active ? 'boton-icono-desactivar' : 'boton-icono-activar'}`}
+                    disabled={togglingId === person.id}
+                    title={person.active ? 'Desactivar' : 'Activar'}
+                    aria-label={`${person.active ? 'Desactivar' : 'Activar'} a ${person.displayName}`}
                     onClick={() => void toggleActive(person)}
                   >
-                    {togglingId === person.id ? 'Guardando…' : person.active ? 'Desactivar' : 'Activar'}
+                    {togglingId === person.id ? (
+                      <Loader2 size={15} strokeWidth={1.8} className="icono-girando" aria-hidden="true" />
+                    ) : person.active ? (
+                      <UserX size={15} strokeWidth={1.8} aria-hidden="true" />
+                    ) : (
+                      <UserCheck size={15} strokeWidth={1.8} aria-hidden="true" />
+                    )}
                   </button>
                 </span>
               </article>
@@ -195,7 +273,7 @@ export function StaffPage() {
             onClick={(event) => event.stopPropagation()}
           >
             <form className="modal-form" onSubmit={(event) => void saveStaff(event)}>
-              <h2 id="staff-form-title">Nuevo profesional</h2>
+              <h2 id="staff-form-title">{editing ? 'Editar profesional' : 'Nuevo profesional'}</h2>
               <label>
                 Nombre
                 <input
@@ -204,8 +282,12 @@ export function StaffPage() {
                   maxLength={80}
                   value={displayName}
                   disabled={saving}
+                  autoFocus
                   onChange={(event) => setDisplayName(event.target.value)}
                 />
+                {isDuplicateStaffName ? (
+                  <small className="error">Ya hay un profesional con ese nombre.</small>
+                ) : null}
               </label>
 
               <div className="servicio-seleccion-campo">
@@ -235,8 +317,12 @@ export function StaffPage() {
               {error ? <p className="error">{error}</p> : null}
 
               <div className="modal-form-acciones">
-                <button type="submit" className="primary primary-solid" disabled={saving}>
-                  {saving ? 'Guardando…' : 'Agregar'}
+                <button
+                  type="submit"
+                  className="primary primary-solid"
+                  disabled={saving || !displayName.trim() || isDuplicateStaffName}
+                >
+                  {saving ? 'Guardando…' : editing ? 'Guardar' : 'Agregar'}
                 </button>
                 <button type="button" className="secundario" disabled={saving} onClick={closeModal}>
                   Cancelar

@@ -1712,7 +1712,15 @@ code {
 
 .profesionales-tabla .datos-tabla-cabecera,
 .profesionales-tabla .datos-tabla-fila {
-  grid-template-columns: 1.1fr 1.2fr 1.5fr minmax(88px, 0.55fr) minmax(110px, 0.6fr);
+  grid-template-columns: 1.1fr 1.2fr 1.5fr minmax(88px, 0.55fr) minmax(96px, 0.5fr);
+}
+
+.profesionales-tabla .datos-tabla-fila .profesionales-acciones {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .profesionales-tabla .datos-tabla-fila-inactivo > strong,
