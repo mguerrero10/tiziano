@@ -282,17 +282,26 @@ textarea {
   transition: border-color 0.18s ease, background 0.18s ease;
 }
 
-input::placeholder {
+textarea {
+  resize: vertical;
+  min-height: 84px;
+  line-height: 1.5;
+}
+
+input::placeholder,
+textarea::placeholder {
   color: rgba(122, 106, 96, 0.5);
 }
 
 input:hover,
-select:hover {
+select:hover,
+textarea:hover {
   background: #2b211c13;
 }
 
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: none;
   background: #2b211c13;
   border-color: rgba(168, 93, 100, 0.55);
@@ -1730,14 +1739,45 @@ code {
   color: #a8a09b;
 }
 
-.profesionales-tabla .datos-tabla-fila button.secundario {
-  justify-self: start;
-  width: fit-content;
-  padding: 5px 10px;
-  border-radius: 8px;
-  font-size: 11px;
-  line-height: 1.2;
-  white-space: nowrap;
+.profesionales-tabla .datos-tabla-fila button.boton-icono-accion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  flex-shrink: 0;
+  color: #5c4d44;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.profesionales-tabla .datos-tabla-fila button.boton-icono-accion:hover:not(:disabled) {
+  background: #f4e9e2;
+  border-color: rgba(168, 93, 100, 0.45);
+  color: #2b211c;
+}
+
+.profesionales-tabla .datos-tabla-fila button.boton-icono-desactivar:hover:not(:disabled) {
+  background: rgba(168, 93, 100, 0.12);
+  border-color: rgba(168, 93, 100, 0.55);
+  color: #a85d64;
+}
+
+.profesionales-tabla .datos-tabla-fila button.boton-icono-activar:hover:not(:disabled) {
+  background: rgba(47, 111, 78, 0.12);
+  border-color: rgba(47, 111, 78, 0.5);
+  color: #2f6f4e;
+}
+
+.icono-girando {
+  animation: icono-girar 0.8s linear infinite;
+}
+
+@keyframes icono-girar {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .plataforma-acciones {
@@ -4669,6 +4709,182 @@ a.primary.primary-claro:hover {
 .finanzas-tabla-accion:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.nuevo-turno-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-height: min(90vh, 840px);
+  margin: auto;
+  padding: 24px;
+  border: 1px solid #2b211c1c;
+  border-radius: 16px;
+  background: #fffaf6;
+  color: #2b211c;
+  box-shadow: 0 24px 60px rgba(43, 33, 28, 0.22);
+  overflow-y: auto;
+}
+
+.nuevo-turno-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.nuevo-turno-dialog::backdrop {
+  background: rgba(43, 33, 28, 0.45);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.nuevo-turno-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.nuevo-turno-dialog-header h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.nuevo-turno-dialog-header p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #7a6a60;
+}
+
+.nuevo-turno-segmentos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid #2b211c17;
+  border-radius: 11px;
+  background: #f5ede6;
+}
+
+.nuevo-turno-segmento {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #6b5b52;
+  font: 500 13px "Inter", sans-serif;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.nuevo-turno-segmento.activo {
+  background: #fffaf6;
+  color: #2b211c;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(43, 33, 28, 0.1);
+}
+
+.nuevo-turno-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.nuevo-turno-dialog .modal-form select,
+.nuevo-turno-dialog .modal-form input[type="date"],
+.nuevo-turno-dialog .modal-form input[type="time"],
+.nuevo-turno-dialog .modal-form input[type="text"],
+.nuevo-turno-dialog .modal-form input[type="tel"],
+.nuevo-turno-dialog .modal-form input[type="email"],
+.nuevo-turno-dialog .modal-form input[type="search"] {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #2b211c1c;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #2b211c;
+  font: inherit;
+  font-size: 14px;
+}
+
+.nuevo-turno-clientes-lista {
+  display: grid;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid #2b211c17;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.nuevo-turno-cliente-opcion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #2b211c;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nuevo-turno-cliente-opcion:hover {
+  background: #f6efe9;
+}
+
+.nuevo-turno-cliente-opcion.seleccionado {
+  border-color: rgba(168, 93, 100, 0.45);
+  background: rgba(168, 93, 100, 0.08);
+}
+
+.nuevo-turno-cliente-opcion small {
+  color: #7a6a60;
+  font-size: 12px;
+}
+
+.nuevo-turno-cobro-bloque {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #2b211c17;
+  border-radius: 12px;
+  background: #f8f1eb;
+}
+
+.nuevo-turno-cobro-check {
+  display: flex !important;
+  align-items: center;
+  gap: 10px !important;
+  color: #2b211c !important;
+  font-size: 13.5px !important;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.nuevo-turno-cobro-check input[type="checkbox"] {
+  width: 17px !important;
+  height: 17px;
+  margin: 0;
+  accent-color: #a85d64;
+}
+
+.nuevo-turno-ayuda {
+  margin: 0;
+  font-size: 12px;
+  color: #7a6a60;
+}
+
+@media (max-width: 540px) {
+  .nuevo-turno-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .finanzas-movimientos {

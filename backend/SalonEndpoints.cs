@@ -22,22 +22,9 @@ public static partial class SalonEndpoints
         app.MapPost("/api/staff", CreateStaff).RequireAuthorization();
         app.MapPatch("/api/staff/{id:guid}", UpdateStaff).RequireAuthorization();
         app.MapGet("/api/appointments", GetAppointments).RequireAuthorization();
-        app.MapPatch("/api/appointments/{id:guid}/payment", RecordAppointmentPayment)
-            .RequireAuthorization()
-            .WithSummary("Registrar un cobro presencial de un turno")
-            .WithDescription("Guarda el medio concreto del pago del turno sin crear un movimiento financiero duplicado.")
-            .Produces(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status400BadRequest)
-            .Produces(StatusCodes.Status404NotFound)
-            .Produces(StatusCodes.Status409Conflict);
-        app.MapGet("/api/finance/transactions", GetFinanceTransactions)
-            .RequireAuthorization()
-            .WithSummary("Consultar ingresos y pagos pendientes")
-            .WithDescription("Lista en un solo historial los pagos de turnos y pedidos de tienda, con filtros por período, origen, estado y medio de pago.")
-            .Produces<IReadOnlyList<FinanceTransactionResponse>>(StatusCodes.Status200OK)
-            .Produces(StatusCodes.Status400BadRequest)
-            .Produces(StatusCodes.Status403Forbidden)
-            .Produces(StatusCodes.Status404NotFound);
+        app.MapPost("/api/appointments", CreateSalonAppointment).RequireAuthorization();
+        app.MapPatch("/api/appointments/{id:guid}/payment", RecordAppointmentPayment).RequireAuthorization();
+        app.MapGet("/api/finance/transactions", GetFinanceTransactions).RequireAuthorization();
         app.MapPatch("/api/salon/logo", UpdateSalonLogo).RequireAuthorization();
         app.MapPatch("/api/salon/store", UpdateSalonStore).RequireAuthorization();
         app.MapGet("/api/products", GetProducts).RequireAuthorization();
@@ -49,10 +36,8 @@ public static partial class SalonEndpoints
         app.MapGet("/api/public/salons/{slug}/store", GetPublicStore);
         app.MapPost("/api/public/salons/{slug}/store/orders", CreateCartOrder)
             .RequireRateLimiting("public-booking");
-        app.MapGet("/api/product-orders", GetProductOrders).RequireAuthorization()
-            .WithSummary("Historial de pedidos del salón");
-        app.MapPatch("/api/product-orders/{id:guid}", UpdateProductOrder).RequireAuthorization()
-            .WithSummary("Registrar cobro, entrega o cancelación de un pedido");
+        app.MapGet("/api/product-orders", GetProductOrders).RequireAuthorization();
+        app.MapPatch("/api/product-orders/{id:guid}", UpdateProductOrder).RequireAuthorization();
         app.MapGet("/api/public/salons/{slug}/store/orders/{id:guid}", SyncProductOrderPayment);
         app.MapPost("/api/public/salons/{slug}/store/orders/{id:guid}/payment/demo", SimulateTestProductOrderPayment)
             .RequireRateLimiting("public-booking");
@@ -1299,6 +1284,118 @@ public static partial class SalonEndpoints
                 cancellationToken: cancellationToken));
 
         return Results.Ok(new { timezone, appointments });
+    }
+
+    private static async Task<IResult> CreateSalonAppointment(
+        CreateSalonAppointmentRequest request,
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        WhatsAppService whatsApp,
+        CancellationToken cancellationToken)
+    {
+        var salonId = (await GetSalonId(user, db, cancellationToken))!.Value;
+        var channel = request.MarkAsPaid ? request.PaymentChannel?.Trim().ToLowerInvariant() : null;
+        var email = NullIfEmpty(request.CustomerEmail);
+
+        await using var connection = (NpgsqlConnection)db.Create();
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            await ExpireStalePaymentsAsync(connection, transaction, cancellationToken);
+
+            var (durationMinutes, price) = await connection.QuerySingleAsync<(int, decimal)>(new CommandDefinition(
+                "select duration_minutes, price from public.services where id = @ServiceId and salon_id = @SalonId",
+                new { SalonId = salonId, request.ServiceId }, transaction, cancellationToken: cancellationToken));
+
+            var now = DateTime.UtcNow;
+            var startsAt = request.StartsAt?.UtcDateTime ?? new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Utc);
+            var endsAt = startsAt.AddMinutes(durationMinutes);
+
+            var staffId = await ResolveStaffForAppointmentAsync(
+                connection, transaction, salonId, request.ServiceId, request.StaffId ?? Guid.Empty, startsAt, endsAt, cancellationToken);
+            if (staffId is null)
+            {
+                return Results.Conflict(new { message = "No hay disponibilidad para ese profesional en el horario elegido." });
+            }
+
+            var customer = await ResolveSalonCustomerAsync(connection, transaction, salonId, request, email, cancellationToken);
+            var notes = NullIfEmpty(request.Notes);
+            var detalle = string.Join(" · ", new[] { customer.WalkInLabel, notes }.Where(s => s is not null));
+            var paymentStatus = request.MarkAsPaid ? "paid" : "unpaid";
+
+            var id = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
+                """
+                insert into public.appointments
+                  (salon_id, staff_id, service_id, customer_id, starts_at, ends_at, notes, detalle,
+                   status, payment_method, payment_status, payment_channel, paid_at, payment_amount)
+                values
+                  (@SalonId, @StaffId, @ServiceId, @CustomerId, @StartsAt, @EndsAt, @Notes, @Detalle,
+                   'confirmed', 'salon', @PaymentStatus, @PaymentChannel, @PaidAt, @PaymentAmount)
+                returning id
+                """,
+                new
+                {
+                    SalonId = salonId,
+                    StaffId = staffId.Value,
+                    request.ServiceId,
+                    CustomerId = customer.Id,
+                    StartsAt = startsAt,
+                    EndsAt = endsAt,
+                    Notes = notes,
+                    Detalle = NullIfEmpty(detalle),
+                    PaymentStatus = paymentStatus,
+                    PaymentChannel = channel,
+                    PaidAt = request.MarkAsPaid ? DateTimeOffset.UtcNow : (DateTimeOffset?)null,
+                    PaymentAmount = price,
+                },
+                transaction, cancellationToken: cancellationToken));
+
+            await transaction.CommitAsync(cancellationToken);
+
+            if (customer.SendWhatsApp && startsAt > DateTime.UtcNow.AddMinutes(5))
+            {
+                await TrySendWhatsAppConfirmationAsync(connection, whatsApp, id, cancellationToken);
+            }
+
+            return Results.Created($"/api/appointments/{id}", new { id, startsAt, endsAt, status = "confirmed", paymentMethod = "salon", paymentStatus, paymentChannel = channel });
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ExclusionViolation)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return Results.Conflict(new { message = "Ese profesional ya tiene un turno en ese horario." });
+        }
+    }
+
+    private static async Task<(Guid Id, string? WalkInLabel, bool SendWhatsApp)> ResolveSalonCustomerAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, Guid salonId,
+        CreateSalonAppointmentRequest request, string? email, CancellationToken ct)
+    {
+        if (request.CustomerId is { } existingId && existingId != Guid.Empty)
+        {
+            var phone = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
+                "select phone from public.customers where id = @Id and salon_id = @SalonId",
+                new { Id = existingId, SalonId = salonId }, transaction, cancellationToken: ct));
+            return (existingId, null, !string.IsNullOrWhiteSpace(phone) && phone != "Sin teléfono");
+        }
+
+        var name = NullIfEmpty(request.CustomerName);
+        var customerPhone = NullIfEmpty(request.CustomerPhone);
+        var isWalkIn = customerPhone is null;
+        var id = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
+            """
+            insert into public.customers (salon_id, name, phone, email)
+            values (@SalonId, @Name, @Phone, @Email)
+            on conflict (salon_id, phone) do update
+            set name = case when @IsWalkIn then public.customers.name else excluded.name end,
+                email = coalesce(excluded.email, public.customers.email)
+            returning id
+            """,
+            new { SalonId = salonId, IsWalkIn = isWalkIn, Name = isWalkIn ? "Cliente de paso" : name ?? "Cliente", Phone = customerPhone ?? "Sin teléfono", Email = isWalkIn ? null : email },
+            transaction, cancellationToken: ct));
+
+        return (id, isWalkIn && name is not null ? $"Cliente: {name}" : null, !isWalkIn);
     }
 
     private static async Task<IResult> GetPublicSalon(
@@ -3059,6 +3156,27 @@ public sealed record CreateAppointmentRequest(
     string? CustomerEmail,
     string? Notes,
     string? PaymentMethod);
+
+public sealed record CreateSalonAppointmentRequest(
+    Guid ServiceId,
+    Guid? StaffId,
+    DateTimeOffset? StartsAt,
+    Guid? CustomerId,
+    string? CustomerName,
+    string? CustomerPhone,
+    string? CustomerEmail,
+    string? Notes,
+    bool MarkAsPaid = false,
+    string? PaymentChannel = null);
+
+public sealed record CreateServiceRequest(
+    string? Name,
+    string? Description,
+    int DurationMinutes,
+    decimal Price,
+    string? ModuleKey,
+    bool Active = true,
+    Guid[]? StaffIds = null);
 
 public sealed record UpdateServiceRequest(bool? Active, decimal? Price);
 

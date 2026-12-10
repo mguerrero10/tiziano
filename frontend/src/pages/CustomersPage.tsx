@@ -5,7 +5,7 @@ import { apiGet } from '../lib/api'
 type Customer = {
   id: string
   name: string
-  phone: string
+  phone: string | null
   email: string | null
   appointmentCount: number
   lastAppointmentAt: string | null
@@ -38,8 +38,8 @@ export function CustomersPage() {
     return customers.filter((customer) => {
       const name = normalize(customer.name)
       const email = normalize(customer.email ?? '')
-      const phone = customer.phone.toLowerCase()
-      const phoneDigits = customer.phone.replace(/\D/g, '')
+      const phone = (customer.phone ?? '').toLowerCase()
+      const phoneDigits = (customer.phone ?? '').replace(/\D/g, '')
       return (
         name.includes(normalizedQuery)
         || email.includes(normalizedQuery)
@@ -89,7 +89,7 @@ export function CustomersPage() {
             {visibleCustomers.map((customer) => (
               <article className="datos-tabla-fila" key={customer.id}>
                 <strong>{customer.name}</strong>
-                <span>{customer.phone}<small>{customer.email}</small></span>
+                <span>{customer.phone || 'Sin teléfono'}<small>{customer.email}</small></span>
                 <span>{customer.appointmentCount}</span>
                 <span>
                   {customer.lastAppointmentAt

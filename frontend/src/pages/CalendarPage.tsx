@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ChevronRight, Plus, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { AppointmentBadgeLegend, AppointmentBadges } from '../components/AppointmentBadges'
-import { apiGet, apiPatch } from '../lib/api'
+import { apiGet, apiPatch, apiPost } from '../lib/api'
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 
@@ -27,13 +27,55 @@ type Appointment = {
   endsAt: string
   status: string
   customerName: string
-  customerPhone: string
+  customerPhone: string | null
   serviceName: string
   staffName: string
   detalle?: string | null
   notes?: string | null
   paymentMethod?: string | null
   paymentStatus?: string | null
+}
+
+type ServiceOption = {
+  id: string
+  name: string
+  durationMinutes: number
+  price: number
+  active: boolean
+}
+
+type StaffOption = {
+  id: string
+  displayName: string
+  active: boolean
+}
+
+type CustomerOption = {
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
+}
+
+type CreatedSalonAppointment = {
+  id: string
+  startsAt: string
+  endsAt: string
+}
+
+const currencyFormatter = new Intl.NumberFormat('es-AR', {
+  style: 'currency',
+  currency: 'ARS',
+  maximumFractionDigits: 0,
+})
+
+function defaultTimeForDate(dateKey: string) {
+  const now = new Date()
+  if (dateKey !== toKey(now)) return '10:00'
+  const roundedMinutes = Math.ceil(now.getMinutes() / 15) * 15
+  const next = new Date(now)
+  next.setMinutes(roundedMinutes, 0, 0)
+  return `${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`
 }
 
 type AgendaResponse = {
@@ -102,6 +144,28 @@ export function CalendarPage() {
   const [paymentTarget, setPaymentTarget] = useState<Appointment | null>(null)
   const [paymentChannel, setPaymentChannel] = useState<PaymentChannel>('cash')
   const [savingPayment, setSavingPayment] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [catalogLoaded, setCatalogLoaded] = useState(false)
+  const [services, setServices] = useState<ServiceOption[]>([])
+  const [staff, setStaff] = useState<StaffOption[]>([])
+  const [customers, setCustomers] = useState<CustomerOption[]>([])
+  const [timingMode, setTimingMode] = useState<'now' | 'scheduled'>('now')
+  const [customerMode, setCustomerMode] = useState<'new' | 'existing'>('new')
+  const [newServiceId, setNewServiceId] = useState('')
+  const [newStaffId, setNewStaffId] = useState('')
+  const [newDate, setNewDate] = useState(() => toKey(today))
+  const [newTime, setNewTime] = useState(() => defaultTimeForDate(toKey(today)))
+  const [customerSearch, setCustomerSearch] = useState('')
+  const [selectedCustomerId, setSelectedCustomerId] = useState('')
+  const [customerName, setCustomerName] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
+  const [customerEmail, setCustomerEmail] = useState('')
+  const [notes, setNotes] = useState('')
+  const [markAsPaid, setMarkAsPaid] = useState(true)
+  const [newPaymentChannel, setNewPaymentChannel] = useState<PaymentChannel>('cash')
+  const [savingCreate, setSavingCreate] = useState(false)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const createDialogRef = useRef<HTMLDialogElement>(null)
   const calendarRef = useRef<HTMLElement>(null)
   const agendaPanelRef = useRef<HTMLElement>(null)
   const [agendaPanelHeight, setAgendaPanelHeight] = useState<number | null>(null)
@@ -200,6 +264,167 @@ export function CalendarPage() {
     setCursor((value) => new Date(value.getFullYear(), value.getMonth() + delta, 1))
   }
 
+  useEffect(() => {
+    const dialog = createDialogRef.current
+    if (!dialog) return
+    if (createOpen && !dialog.open) {
+      dialog.showModal()
+    } else if (!createOpen && dialog.open) {
+      dialog.close()
+    }
+  }, [createOpen])
+
+  useEffect(() => {
+    const dialog = createDialogRef.current
+    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return
+    let pressedOutside = false
+    const isOutside = (event: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect()
+      return event.clientX < rect.left || event.clientX > rect.right
+        || event.clientY < rect.top || event.clientY > rect.bottom
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      pressedOutside = isOutside(event)
+    }
+    const onPointerUp = (event: PointerEvent) => {
+      if (pressedOutside && isOutside(event) && !savingCreate) {
+        dialog.close()
+      }
+    }
+    dialog.addEventListener('pointerdown', onPointerDown)
+    dialog.addEventListener('pointerup', onPointerUp)
+    return () => {
+      dialog.removeEventListener('pointerdown', onPointerDown)
+      dialog.removeEventListener('pointerup', onPointerUp)
+    }
+  }, [savingCreate])
+
+  async function openCreateModal() {
+    const isTodaySelected = selected === toKey(new Date())
+    setTimingMode(isTodaySelected ? 'now' : 'scheduled')
+    setMarkAsPaid(isTodaySelected)
+    setNewDate(selected)
+    setNewTime(defaultTimeForDate(selected))
+    setCustomerMode('new')
+    setCustomerSearch('')
+    setSelectedCustomerId('')
+    setCustomerName('')
+    setCustomerPhone('')
+    setCustomerEmail('')
+    setNotes('')
+    setNewPaymentChannel('cash')
+    setCreateError(null)
+    setCreateOpen(true)
+
+    if (!session || catalogLoaded) return
+    try {
+      const [serviceItems, staffItems, customerItems] = await Promise.all([
+        apiGet<ServiceOption[]>('/api/services', session.access_token),
+        apiGet<StaffOption[]>('/api/staff', session.access_token),
+        apiGet<CustomerOption[]>('/api/customers', session.access_token),
+      ])
+      const activeServices = serviceItems.filter((item) => item.active)
+      const activeStaff = staffItems.filter((item) => item.active)
+      setServices(activeServices)
+      setStaff(activeStaff)
+      setCustomers(customerItems)
+      setNewServiceId((current) => current || activeServices[0]?.id || '')
+      setCatalogLoaded(true)
+    } catch (reason) {
+      setCreateError(
+        reason instanceof Error && reason.message
+          ? reason.message
+          : 'No se pudieron cargar los servicios y profesionales.',
+      )
+    }
+  }
+
+  const filteredCustomers = useMemo(() => {
+    const term = customerSearch.trim().toLocaleLowerCase('es')
+    if (!term) return customers.slice(0, 20)
+    const digits = term.replace(/\D/g, '')
+    return customers
+      .filter((customer) => {
+        const phone = customer.phone ?? ''
+        return customer.name.toLocaleLowerCase('es').includes(term)
+          || (customer.email ?? '').toLocaleLowerCase('es').includes(term)
+          || phone.toLocaleLowerCase('es').includes(term)
+          || (digits.length > 0 && phone.replace(/\D/g, '').includes(digits))
+      })
+      .slice(0, 20)
+  }, [customers, customerSearch])
+
+  const selectedService = useMemo(
+    () => services.find((item) => item.id === newServiceId) ?? null,
+    [services, newServiceId],
+  )
+
+  async function submitNewAppointment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!session || savingCreate) return
+
+    if (!newServiceId) {
+      setCreateError('Elegí un servicio para registrar el turno.')
+      return
+    }
+
+    if (customerMode === 'existing' && !selectedCustomerId) {
+      setCreateError('Seleccioná un cliente de la lista o cambiá a cliente nuevo / de paso.')
+      return
+    }
+
+    let startsAtIso: string | null = null
+    if (timingMode === 'scheduled') {
+      if (!newDate || !newTime) {
+        setCreateError('Completá la fecha y el horario del turno.')
+        return
+      }
+      const parsed = new Date(`${newDate}T${newTime}:00`)
+      if (Number.isNaN(parsed.getTime())) {
+        setCreateError('Ingresá una fecha y horario válidos.')
+        return
+      }
+      startsAtIso = parsed.toISOString()
+    }
+
+    setSavingCreate(true)
+    setCreateError(null)
+    try {
+      const created = await apiPost<CreatedSalonAppointment>(
+        '/api/appointments',
+        session.access_token,
+        {
+          serviceId: newServiceId,
+          staffId: newStaffId || null,
+          startsAt: startsAtIso,
+          customerId: customerMode === 'existing' ? selectedCustomerId : null,
+          customerName: customerMode === 'new' ? customerName.trim() || null : null,
+          customerPhone: customerMode === 'new' ? customerPhone.trim() || null : null,
+          customerEmail: customerMode === 'new' ? customerEmail.trim() || null : null,
+          notes: notes.trim() || null,
+          markAsPaid,
+          paymentChannel: markAsPaid ? newPaymentChannel : null,
+        },
+      )
+
+      const createdDate = new Date(created.startsAt)
+      const createdDayKey = dayFormatter.format(createdDate)
+      setSelected(createdDayKey)
+      setCursor(new Date(createdDate.getFullYear(), createdDate.getMonth(), 1))
+      setCatalogLoaded(false)
+      setCreateOpen(false)
+      setRefreshKey((value) => value + 1)
+    } catch (reason) {
+      setCreateError(
+        reason instanceof Error && reason.message
+          ? reason.message
+          : 'No se pudo registrar el turno.',
+      )
+    } finally {
+      setSavingCreate(false)
+    }
+  }
+
   return (
     <div className="panel">
       <section className="header-panel">
@@ -209,6 +434,16 @@ export function CalendarPage() {
           {data ? (
             <p>{`${data.appointments.length} turno${data.appointments.length === 1 ? '' : 's'} en ${MONTHS[cursor.getMonth()].toLowerCase()}`}</p>
           ) : null}
+        </div>
+        <div className="acciones-header-panel">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => void openCreateModal()}
+          >
+            <Plus size={16} strokeWidth={2} aria-hidden="true" />
+            Nuevo turno
+          </button>
         </div>
       </section>
 
@@ -311,7 +546,7 @@ export function CalendarPage() {
                       <span>
                         {appointment.serviceName} · {appointment.staffName}
                       </span>
-                      <span>{appointment.customerPhone}</span>
+                      <span>{appointment.customerPhone || 'Sin teléfono'}</span>
                     </div>
                     <div className="agenda-elemento-datos">
                       <AppointmentDetailTooltip appointment={appointment} />
@@ -347,6 +582,275 @@ export function CalendarPage() {
           </div>
         </section>
       </div>
+      <dialog
+        ref={createDialogRef}
+        className="nuevo-turno-dialog"
+        aria-labelledby="nuevo-turno-title"
+        onClose={() => setCreateOpen(false)}
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        <div className="nuevo-turno-dialog-header">
+          <div>
+            <h1 id="nuevo-turno-title">Nuevo turno</h1>
+            <p>Registrá una atención en el momento o agendá un turno desde recepción.</p>
+          </div>
+          <button
+            type="button"
+            className="icono-boton"
+            aria-label="Cerrar"
+            disabled={savingCreate}
+            onClick={() => setCreateOpen(false)}
+          >
+            <X size={16} strokeWidth={1.8} />
+          </button>
+        </div>
+
+        <form className="modal-form" onSubmit={(event) => void submitNewAppointment(event)}>
+          <div className="nuevo-turno-segmentos" role="group" aria-label="Momento del turno">
+            <button
+              type="button"
+              className={`nuevo-turno-segmento${timingMode === 'now' ? ' activo' : ''}`}
+              disabled={savingCreate}
+              onClick={() => {
+                setTimingMode('now')
+                setMarkAsPaid(true)
+              }}
+            >
+              Atención ahora
+            </button>
+            <button
+              type="button"
+              className={`nuevo-turno-segmento${timingMode === 'scheduled' ? ' activo' : ''}`}
+              disabled={savingCreate}
+              onClick={() => {
+                setTimingMode('scheduled')
+                setMarkAsPaid(false)
+              }}
+            >
+              Agendar fecha y hora
+            </button>
+          </div>
+
+          {timingMode === 'scheduled' ? (
+            <div className="nuevo-turno-grid">
+              <label>
+                Fecha
+                <input
+                  type="date"
+                  value={newDate}
+                  disabled={savingCreate}
+                  onChange={(event) => setNewDate(event.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Horario
+                <input
+                  type="time"
+                  value={newTime}
+                  disabled={savingCreate}
+                  onChange={(event) => setNewTime(event.target.value)}
+                  required
+                />
+              </label>
+            </div>
+          ) : null}
+
+          <div className="nuevo-turno-grid">
+            <label>
+              Servicio
+              <select
+                value={newServiceId}
+                disabled={savingCreate || services.length === 0}
+                onChange={(event) => setNewServiceId(event.target.value)}
+                required
+                autoFocus
+              >
+                {services.length === 0 ? (
+                  <option value="">Cargando servicios…</option>
+                ) : (
+                  services.map((service) => (
+                    <option key={service.id} value={service.id}>
+                      {service.name} · {service.durationMinutes} min · {currencyFormatter.format(service.price)}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+
+            <label>
+              Profesional
+              <select
+                value={newStaffId}
+                disabled={savingCreate}
+                onChange={(event) => setNewStaffId(event.target.value)}
+              >
+                <option value="">Cualquier profesional disponible</option>
+                {staff.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="nuevo-turno-segmentos" role="group" aria-label="Tipo de cliente">
+            <button
+              type="button"
+              className={`nuevo-turno-segmento${customerMode === 'new' ? ' activo' : ''}`}
+              disabled={savingCreate}
+              onClick={() => setCustomerMode('new')}
+            >
+              Cliente nuevo / de paso
+            </button>
+            <button
+              type="button"
+              className={`nuevo-turno-segmento${customerMode === 'existing' ? ' activo' : ''}`}
+              disabled={savingCreate}
+              onClick={() => setCustomerMode('existing')}
+            >
+              Cliente registrado ({customers.length})
+            </button>
+          </div>
+
+          {customerMode === 'existing' ? (
+            <>
+              <label>
+                Buscar cliente
+                <input
+                  type="search"
+                  placeholder="Nombre, teléfono o email"
+                  value={customerSearch}
+                  disabled={savingCreate}
+                  onChange={(event) => setCustomerSearch(event.target.value)}
+                />
+              </label>
+              <div className="nuevo-turno-clientes-lista">
+                {filteredCustomers.length > 0 ? (
+                  filteredCustomers.map((customer) => (
+                    <button
+                      type="button"
+                      key={customer.id}
+                      className={`nuevo-turno-cliente-opcion${
+                        selectedCustomerId === customer.id ? ' seleccionado' : ''
+                      }`}
+                      disabled={savingCreate}
+                      onClick={() => setSelectedCustomerId(customer.id)}
+                    >
+                      <span>{customer.name}</span>
+                      <small>{customer.phone || customer.email || 'Sin contacto'}</small>
+                    </button>
+                  ))
+                ) : (
+                  <p className="nuevo-turno-ayuda" style={{ padding: '6px 8px' }}>
+                    No encontramos clientes con esa búsqueda.
+                  </p>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="nuevo-turno-grid">
+                <label>
+                  Nombre (opcional)
+                  <input
+                    type="text"
+                    placeholder="Cliente de paso"
+                    value={customerName}
+                    disabled={savingCreate}
+                    onChange={(event) => setCustomerName(event.target.value)}
+                  />
+                </label>
+                <label>
+                  Teléfono (opcional)
+                  <input
+                    type="tel"
+                    placeholder="Ej. 11 5555-5555"
+                    value={customerPhone}
+                    disabled={savingCreate}
+                    onChange={(event) => setCustomerPhone(event.target.value)}
+                  />
+                </label>
+              </div>
+              <label>
+                Email (opcional)
+                <input
+                  type="email"
+                  placeholder="cliente@ejemplo.com"
+                  value={customerEmail}
+                  disabled={savingCreate}
+                  onChange={(event) => setCustomerEmail(event.target.value)}
+                />
+              </label>
+              <p className="nuevo-turno-ayuda">
+                Si dejás nombre y teléfono vacíos, se registra automáticamente como “Cliente de paso”.
+              </p>
+            </>
+          )}
+
+          <label>
+            Nota / detalle (opcional)
+            <input
+              type="text"
+              placeholder="Ej. Corte con máquina, pidió turno en mostrador"
+              value={notes}
+              disabled={savingCreate}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </label>
+
+          <div className="nuevo-turno-cobro-bloque">
+            <label className="nuevo-turno-cobro-check">
+              <input
+                type="checkbox"
+                checked={markAsPaid}
+                disabled={savingCreate}
+                onChange={(event) => setMarkAsPaid(event.target.checked)}
+              />
+              <span>
+                Marcar como pagado ahora
+                {selectedService ? ` (${currencyFormatter.format(selectedService.price)})` : ''}
+              </span>
+            </label>
+
+            {markAsPaid ? (
+              <label>
+                Medio de pago
+                <select
+                  value={newPaymentChannel}
+                  disabled={savingCreate}
+                  onChange={(event) => setNewPaymentChannel(event.target.value as PaymentChannel)}
+                >
+                  {paymentChannels.map((channel) => (
+                    <option value={channel.value} key={channel.value}>{channel.label}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
+
+          {createError ? <p className="error" role="alert">{createError}</p> : null}
+
+          <div className="modal-form-acciones">
+            <button
+              type="button"
+              className="secundario"
+              disabled={savingCreate}
+              onClick={() => setCreateOpen(false)}
+            >
+              Cancelar
+            </button>
+            <button type="submit" className="primary" disabled={savingCreate || !newServiceId}>
+              {savingCreate
+                ? 'Guardando…'
+                : markAsPaid
+                  ? 'Guardar y cobrar'
+                  : 'Guardar turno'}
+            </button>
+          </div>
+        </form>
+      </dialog>
       {paymentTarget ? (
         <div className="modal-fondo" role="presentation">
           <section
