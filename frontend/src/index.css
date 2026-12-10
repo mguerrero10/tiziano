@@ -353,6 +353,10 @@ input:-webkit-autofill:focus {
 
 button.primary,
 a.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   margin-top: 4px;
   padding: 15px 18px;
   border: 0;
@@ -366,8 +370,6 @@ a.primary {
 }
 
 a.primary {
-  display: inline-flex;
-  justify-content: center;
   text-decoration: none;
 }
 
