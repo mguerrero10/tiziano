@@ -15,6 +15,7 @@ public static partial class SalonEndpoints
     {
         app.MapGet("/api/dashboard", GetDashboard).RequireAuthorization();
         app.MapGet("/api/services", GetServices).RequireAuthorization();
+        app.MapPost("/api/services", CreateService).RequireAuthorization();
         app.MapPatch("/api/services/{id:guid}", UpdateService).RequireAuthorization();
         app.MapGet("/api/customers", GetCustomers).RequireAuthorization();
         app.MapGet("/api/staff", GetStaff).RequireAuthorization();
@@ -816,6 +817,54 @@ public static partial class SalonEndpoints
         return deleted == 0
             ? Results.NotFound(new { message = "Producto no encontrado." })
             : Results.NoContent();
+    }
+
+    private static async Task<IResult> CreateService(
+        CreateServiceRequest request,
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        CancellationToken cancellationToken)
+    {
+        var salonId = (await GetSalonId(user, db, cancellationToken))!.Value;
+        var staffIds = (request.StaffIds ?? []).Distinct().ToArray();
+
+        await using var connection = (NpgsqlConnection)db.Create();
+        var created = await connection.QuerySingleAsync<ServiceItem>(
+            new CommandDefinition(
+                """
+                with created as (
+                  insert into public.services
+                    (salon_id, module_key, name, description, duration_minutes, price, active)
+                  values
+                    (@SalonId, @ModuleKey, @Name, @Description, @DurationMinutes, @Price, @Active)
+                  returning id, name, description, duration_minutes, price, active, module_key
+                ),
+                linked as (
+                  insert into public.staff_services (staff_id, service_id)
+                  select st.id, created.id
+                  from created
+                  join public.staff st on st.salon_id = @SalonId and st.id = any(@StaffIds)
+                  on conflict do nothing
+                )
+                select id as "Id", name as "Name", description as "Description",
+                       duration_minutes as "DurationMinutes", price as "Price",
+                       active as "Active", module_key as "ModuleKey"
+                from created
+                """,
+                new
+                {
+                    SalonId = salonId,
+                    ModuleKey = request.ModuleKey!.Trim().ToLowerInvariant(),
+                    Name = request.Name!.Trim(),
+                    Description = NullIfEmpty(request.Description),
+                    request.DurationMinutes,
+                    request.Price,
+                    request.Active,
+                    StaffIds = staffIds,
+                },
+                cancellationToken: cancellationToken));
+
+        return Results.Created($"/api/services/{created.Id}", created);
     }
 
     private static async Task<IResult> UpdateService(
