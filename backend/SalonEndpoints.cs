@@ -24,6 +24,7 @@ public static partial class SalonEndpoints
         app.MapGet("/api/appointments", GetAppointments).RequireAuthorization();
         app.MapPost("/api/appointments", CreateSalonAppointment).RequireAuthorization();
         app.MapPatch("/api/appointments/{id:guid}/payment", RecordAppointmentPayment).RequireAuthorization();
+        app.MapPatch("/api/appointments/{id:guid}/cancel", CancelAppointment).RequireAuthorization();
         app.MapGet("/api/finance/transactions", GetFinanceTransactions).RequireAuthorization();
         app.MapPatch("/api/salon/logo", UpdateSalonLogo).RequireAuthorization();
         app.MapPatch("/api/salon/store", UpdateSalonStore).RequireAuthorization();
@@ -1396,6 +1397,63 @@ public static partial class SalonEndpoints
             transaction, cancellationToken: ct));
 
         return (id, isWalkIn && name is not null ? $"Cliente: {name}" : null, !isWalkIn);
+    }
+
+    private static async Task<IResult> CancelAppointment(
+        Guid id,
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        CancellationToken cancellationToken)
+    {
+        var salonId = await GetSalonId(user, db, cancellationToken);
+        if (salonId is null)
+        {
+            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+        }
+
+        await using var connection = (NpgsqlConnection)db.Create();
+        var updated = await connection.ExecuteAsync(
+            new CommandDefinition(
+                """
+                update public.appointments
+                set status = 'cancelled',
+                    payment_status = case
+                      when payment_status = 'pending' then 'failed'
+                      else payment_status
+                    end
+                where id = @Id
+                  and salon_id = @SalonId
+                  and status in ('pending', 'confirmed')
+                """,
+                new { Id = id, SalonId = salonId },
+                cancellationToken: cancellationToken));
+
+        if (updated == 1)
+        {
+            return Results.Ok(new { id, status = "cancelled" });
+        }
+
+        var currentStatus = await connection.QuerySingleOrDefaultAsync<string>(
+            new CommandDefinition(
+                """
+                select status
+                from public.appointments
+                where id = @Id and salon_id = @SalonId
+                """,
+                new { Id = id, SalonId = salonId },
+                cancellationToken: cancellationToken));
+
+        if (currentStatus is null)
+        {
+            return Results.NotFound(new { message = "Turno no encontrado." });
+        }
+
+        return Results.Conflict(new
+        {
+            message = currentStatus == "cancelled"
+                ? "Este turno ya está cancelado."
+                : "No se puede cancelar un turno en este estado.",
+        });
     }
 
     private static async Task<IResult> GetPublicSalon(

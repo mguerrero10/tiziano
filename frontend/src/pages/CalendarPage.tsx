@@ -144,6 +144,10 @@ export function CalendarPage() {
   const [paymentTarget, setPaymentTarget] = useState<Appointment | null>(null)
   const [paymentChannel, setPaymentChannel] = useState<PaymentChannel>('cash')
   const [savingPayment, setSavingPayment] = useState(false)
+  const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null)
+  const [cancelling, setCancelling] = useState(false)
+  const [cancelError, setCancelError] = useState<string | null>(null)
+  const cancelDialogRef = useRef<HTMLDialogElement>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [catalogLoaded, setCatalogLoaded] = useState(false)
   const [services, setServices] = useState<ServiceOption[]>([])
@@ -232,6 +236,27 @@ export function CalendarPage() {
     }
   }
 
+  async function cancelAppointment() {
+    if (!session || !cancelTarget || cancelling) return
+    setCancelling(true)
+    setCancelError(null)
+    try {
+      await apiPatch(
+        `/api/appointments/${cancelTarget.id}/cancel`,
+        session.access_token,
+        {},
+      )
+      setCancelTarget(null)
+      setRefreshKey((value) => value + 1)
+    } catch (reason) {
+      setCancelError(reason instanceof Error && reason.message
+        ? reason.message
+        : 'No se pudo cancelar el turno.')
+    } finally {
+      setCancelling(false)
+    }
+  }
+
   const timezone = data?.timezone
   const dayFormatter = useMemo(
     () => new Intl.DateTimeFormat('en-CA', { timeZone: timezone, dateStyle: 'short' }),
@@ -263,6 +288,41 @@ export function CalendarPage() {
   function moveMonth(delta: number) {
     setCursor((value) => new Date(value.getFullYear(), value.getMonth() + delta, 1))
   }
+
+  useEffect(() => {
+    const dialog = cancelDialogRef.current
+    if (!dialog) return
+    if (cancelTarget && !dialog.open) {
+      dialog.showModal()
+    } else if (!cancelTarget && dialog.open) {
+      dialog.close()
+    }
+  }, [cancelTarget])
+
+  useEffect(() => {
+    const dialog = cancelDialogRef.current
+    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return
+    let pressedOutside = false
+    const isOutside = (event: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect()
+      return event.clientX < rect.left || event.clientX > rect.right
+        || event.clientY < rect.top || event.clientY > rect.bottom
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      pressedOutside = isOutside(event)
+    }
+    const onPointerUp = (event: PointerEvent) => {
+      if (pressedOutside && isOutside(event) && !cancelling) {
+        dialog.close()
+      }
+    }
+    dialog.addEventListener('pointerdown', onPointerDown)
+    dialog.addEventListener('pointerup', onPointerUp)
+    return () => {
+      dialog.removeEventListener('pointerdown', onPointerDown)
+      dialog.removeEventListener('pointerup', onPointerUp)
+    }
+  }, [cancelling])
 
   useEffect(() => {
     const dialog = createDialogRef.current
@@ -535,43 +595,68 @@ export function CalendarPage() {
           <div className="agenda-reservas personalizado-desplazamiento">
             {selectedAppointments.length ? (
               <div className="agenda-lista">
-                {selectedAppointments.map((appointment) => (
-                  <article className="agenda-elemento" key={appointment.id}>
-                    <time>
-                      {timeFormatter.format(new Date(appointment.startsAt))}
-                      <small>{timeFormatter.format(new Date(appointment.endsAt))}</small>
-                    </time>
-                    <div>
-                      <strong>{appointment.customerName}</strong>
-                      <span>
-                        {appointment.serviceName} · {appointment.staffName}
-                      </span>
-                      <span>{appointment.customerPhone || 'Sin teléfono'}</span>
-                    </div>
-                    <div className="agenda-elemento-datos">
-                      <AppointmentDetailTooltip appointment={appointment} />
-                      <AppointmentBadges
-                        status={appointment.status}
-                        paymentMethod={appointment.paymentMethod}
-                        paymentStatus={appointment.paymentStatus}
-                      />
-                      {appointment.paymentMethod === 'salon' && appointment.paymentStatus === 'unpaid'
-                        && appointment.status !== 'cancelled' ? (
-                          <button
-                            type="button"
-                            className="agenda-elemento-pago-accion"
-                            disabled={savingPayment}
-                            onClick={() => {
-                              setPaymentChannel('cash')
-                              setPaymentTarget(appointment)
-                            }}
-                          >
-                            Registrar cobro
-                          </button>
+                {selectedAppointments.map((appointment) => {
+                  const canRecordPayment = appointment.paymentMethod === 'salon'
+                    && appointment.paymentStatus === 'unpaid'
+                    && appointment.status !== 'cancelled'
+                  const canCancel = appointment.status === 'pending' || appointment.status === 'confirmed'
+                  return (
+                    <article
+                      className={`agenda-elemento${appointment.status === 'cancelled' ? ' agenda-elemento-cancelado' : ''}`}
+                      key={appointment.id}
+                    >
+                      <time>
+                        {timeFormatter.format(new Date(appointment.startsAt))}
+                        <small>{timeFormatter.format(new Date(appointment.endsAt))}</small>
+                      </time>
+                      <div>
+                        <strong>{appointment.customerName}</strong>
+                        <span>
+                          {appointment.serviceName} · {appointment.staffName}
+                        </span>
+                        <span>{appointment.customerPhone || 'Sin teléfono'}</span>
+                      </div>
+                      <div className="agenda-elemento-datos">
+                        <AppointmentDetailTooltip appointment={appointment} />
+                        <AppointmentBadges
+                          status={appointment.status}
+                          paymentMethod={appointment.paymentMethod}
+                          paymentStatus={appointment.paymentStatus}
+                        />
+                        {canRecordPayment || canCancel ? (
+                          <div className="agenda-elemento-acciones">
+                            {canRecordPayment ? (
+                              <button
+                                type="button"
+                                className="agenda-elemento-pago-accion"
+                                disabled={savingPayment || cancelling}
+                                onClick={() => {
+                                  setPaymentChannel('cash')
+                                  setPaymentTarget(appointment)
+                                }}
+                              >
+                                Registrar cobro
+                              </button>
+                            ) : null}
+                            {canCancel ? (
+                              <button
+                                type="button"
+                                className="agenda-elemento-cancelar-accion"
+                                disabled={savingPayment || cancelling}
+                                onClick={() => {
+                                  setCancelError(null)
+                                  setCancelTarget(appointment)
+                                }}
+                              >
+                                Cancelar
+                              </button>
+                            ) : null}
+                          </div>
                         ) : null}
-                    </div>
-                  </article>
-                ))}
+                      </div>
+                    </article>
+                  )
+                })}
               </div>
             ) : (
               <div className="vacio-situacion agenda-reservas-vacio">
@@ -850,6 +935,72 @@ export function CalendarPage() {
             </button>
           </div>
         </form>
+      </dialog>
+      <dialog
+        ref={cancelDialogRef}
+        className="cancelar-turno-dialog"
+        aria-labelledby="cancelar-turno-title"
+        onCancel={(event) => {
+          if (cancelling) event.preventDefault()
+        }}
+        onClose={() => {
+          if (!cancelling) {
+            setCancelTarget(null)
+            setCancelError(null)
+          }
+        }}
+        {...({ closedby: cancelling ? 'none' : 'any' } as Record<string, string>)}
+      >
+        {cancelTarget ? (
+          <>
+            <div className="nuevo-turno-dialog-header">
+              <div>
+                <h1 id="cancelar-turno-title">Cancelar turno</h1>
+                <p>
+                  {cancelTarget.customerName} · {cancelTarget.serviceName}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icono-boton"
+                aria-label="Cerrar"
+                disabled={cancelling}
+                onClick={() => setCancelTarget(null)}
+              >
+                <X size={16} strokeWidth={1.8} />
+              </button>
+            </div>
+            <p className="cancelar-turno-resumen">
+              {cancelTarget.staffName} · {timeFormatter.format(new Date(cancelTarget.startsAt))} –{' '}
+              {timeFormatter.format(new Date(cancelTarget.endsAt))}
+            </p>
+            <p className="cancelar-turno-aviso">
+              {cancelTarget.paymentStatus === 'paid'
+                ? 'Este turno figura como pagado. Cancelarlo libera el horario en la agenda, pero no realiza devoluciones automáticas.'
+                : 'Se liberará el horario en la agenda para nuevas reservas. Esta acción no se puede deshacer.'}
+            </p>
+            {cancelError ? <p className="error" role="alert">{cancelError}</p> : null}
+            <div className="modal-form-acciones">
+              <button
+                type="button"
+                className="secundario"
+                disabled={cancelling}
+                autoFocus
+                onClick={() => setCancelTarget(null)}
+              >
+                Volver
+              </button>
+              <button
+                type="button"
+                className="primary primary-peligro"
+                disabled={cancelling}
+                onClick={() => void cancelAppointment()}
+              >
+                {cancelling ? 'Cancelando…' : 'Confirmar cancelación'}
+              </button>
+            </div>
+          </>
+        ) : null}
       </dialog>
       {paymentTarget ? (
         <div className="modal-fondo" role="presentation">
