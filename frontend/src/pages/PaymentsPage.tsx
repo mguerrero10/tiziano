@@ -301,7 +301,9 @@ export function PaymentsPage() {
                     </td>
                     <td className="finanzas-tabla-importe">{money.format(item.amount)}</td>
                     <td>
-                      {item.paymentStatus === 'unpaid' && item.recordStatus !== 'cancelled' ? (
+                      {(item.paymentStatus === 'unpaid'
+                        || (item.source === 'appointment' && item.paymentStatus === 'pending'))
+                        && item.recordStatus !== 'cancelled' ? (
                         <button
                           type="button"
                           className="finanzas-tabla-accion"

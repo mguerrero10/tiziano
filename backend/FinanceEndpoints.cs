@@ -74,13 +74,13 @@ public static partial class SalonEndpoints
         var updated = await connection.ExecuteAsync(new CommandDefinition(
             """
             update public.appointments
-            set payment_status = 'paid',
+            set payment_method = 'salon',
+                payment_status = 'paid',
                 payment_channel = @PaymentChannel,
                 paid_at = coalesce(paid_at, now())
             where id = @Id and salon_id = @SalonId
               and status <> 'cancelled'
-              and payment_method = 'salon'
-              and payment_status = 'unpaid'
+              and payment_status in ('unpaid', 'pending')
             """,
             new { Id = id, SalonId = salonId, request.PaymentChannel },
             cancellationToken: cancellationToken));
@@ -97,11 +97,9 @@ public static partial class SalonEndpoints
             id, state.PaymentMethod, state.PaymentStatus, state.Status);
         return TypedResults.Conflict(new
         {
-            message = state.PaymentMethod == "mercadopago"
-                ? "Los pagos de Mercado Pago se acreditan automáticamente."
-                : state.PaymentStatus == "paid"
-                    ? "Este turno ya figura como pagado."
-                    : "No se puede cobrar un turno cancelado o con un estado no válido.",
+            message = state.PaymentStatus == "paid"
+                ? "Este turno ya figura como pagado."
+                : "No se puede cobrar un turno cancelado o con un estado no válido.",
         });
     }
 
