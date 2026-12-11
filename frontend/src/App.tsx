@@ -11,6 +11,7 @@ import { CustomersPage } from './pages/CustomersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { FaqsPage } from './pages/FaqsPage'
 import { LoginPage } from './pages/LoginPage'
+import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { PlatformDashboardPage } from './pages/PlatformDashboardPage'
 import { PlatformSalonsPage } from './pages/PlatformSalonsPage'
 import { ProductsPage } from './pages/ProductsPage'
@@ -35,6 +36,14 @@ export default function App() {
             element={
               <div className="container">
                 <LoginPage />
+              </div>
+            }
+          />
+          <Route
+            path="/restablecer-contrasena"
+            element={
+              <div className="container">
+                <ResetPasswordPage />
               </div>
             }
           />

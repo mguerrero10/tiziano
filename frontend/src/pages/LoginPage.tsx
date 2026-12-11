@@ -5,7 +5,7 @@ import { EyeIcon } from '../components/EyeIcon'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../auth/AuthProvider'
 
-type Mode = 'login' | 'register'
+type Mode = 'login' | 'register' | 'recovery'
 
 const REGISTER_ENABLED = false
 
@@ -63,7 +63,17 @@ export function LoginPage() {
     setSubmitting(true)
 
     try {
-      if (mode === 'register') {
+      if (mode === 'recovery') {
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/restablecer-contrasena`,
+        })
+        if (resetError) {
+          throw resetError
+        }
+        setMessage(
+          'Si el email está registrado, te enviamos un enlace para restablecer tu contraseña. Revisá tu correo o spam.',
+        )
+      } else if (mode === 'register') {
         const { error: signUpError } = await supabase.auth.signUp({ email, password })
         if (signUpError) {
           throw signUpError
@@ -89,7 +99,7 @@ export function LoginPage() {
     <main className="acceso">
       <Brand />
 
-      {REGISTER_ENABLED ? (
+      {REGISTER_ENABLED && mode !== 'recovery' ? (
         <div className="segmentado" role="tablist" aria-label="Acceso">
           <button
             type="button"
@@ -113,6 +123,15 @@ export function LoginPage() {
       ) : null}
 
       <form onSubmit={onSubmit}>
+        {mode === 'recovery' ? (
+          <div className="acceso-intro">
+            <h2>Recuperar contraseña</h2>
+            <p className="atenuado">
+              Ingresá tu email y te enviamos un enlace para elegir una nueva contraseña.
+            </p>
+          </div>
+        ) : null}
+
         <label>
           Email
           <input
@@ -125,36 +144,62 @@ export function LoginPage() {
           />
         </label>
 
-        <label>
-          Contraseña
-          <span className="campo">
-            <input
-              type={showPassword ? 'text' : 'password'}
-              placeholder="••••••••"
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              minLength={6}
-              required
-            />
-            <button
-              type="button"
-              className="mostrar"
-              onClick={() => setShowPassword(!showPassword)}
-              aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-            >
-              <EyeIcon off={showPassword} />
-            </button>
-          </span>
-        </label>
+        {mode !== 'recovery' ? (
+          <label>
+            Contraseña
+            <span className="campo">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={6}
+                required
+              />
+              <button
+                type="button"
+                className="mostrar"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              >
+                <EyeIcon off={showPassword} />
+              </button>
+            </span>
+          </label>
+        ) : null}
 
         {error ? <p className="error">{error}</p> : null}
         {message ? <p className="correcto">{message}</p> : null}
 
         <button type="submit" className="primary" disabled={submitting}>
-          {submitting ? 'Un momento…' : mode === 'login' ? 'Ingresar' : 'Crear cuenta'}
+          {submitting
+            ? 'Un momento…'
+            : mode === 'recovery'
+              ? 'Enviar enlace de recuperación'
+              : mode === 'login'
+                ? 'Ingresar'
+                : 'Crear cuenta'}
         </button>
+
+        {mode === 'login' ? (
+          <button
+            type="button"
+            className="acceso-enlace"
+            onClick={() => switchMode('recovery')}
+          >
+            ¿Olvidaste tu contraseña?
+          </button>
+        ) : mode === 'recovery' ? (
+          <button
+            type="button"
+            className="acceso-enlace"
+            onClick={() => switchMode('login')}
+          >
+            Volver a iniciar sesión
+          </button>
+        ) : null}
       </form>
     </main>
   )
