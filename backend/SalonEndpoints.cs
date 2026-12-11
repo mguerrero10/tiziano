@@ -18,12 +18,14 @@ public static partial class SalonEndpoints
         app.MapPost("/api/services", CreateService).RequireAuthorization();
         app.MapPatch("/api/services/{id:guid}", UpdateService).RequireAuthorization();
         app.MapGet("/api/customers", GetCustomers).RequireAuthorization();
+        app.MapGet("/api/customers/{id:guid}/history", GetCustomerHistory).RequireAuthorization();
         app.MapGet("/api/staff", GetStaff).RequireAuthorization();
         app.MapPost("/api/staff", CreateStaff).RequireAuthorization();
         app.MapPatch("/api/staff/{id:guid}", UpdateStaff).RequireAuthorization();
         app.MapGet("/api/appointments", GetAppointments).RequireAuthorization();
         app.MapPost("/api/appointments", CreateSalonAppointment).RequireAuthorization();
         app.MapPatch("/api/appointments/{id:guid}/payment", RecordAppointmentPayment).RequireAuthorization();
+        app.MapPatch("/api/appointments/{id:guid}/notes", UpdateAppointmentNotes).RequireAuthorization();
         app.MapPatch("/api/appointments/{id:guid}/cancel", CancelAppointment).RequireAuthorization();
         app.MapGet("/api/finance/transactions", GetFinanceTransactions).RequireAuthorization();
         app.MapPatch("/api/salon/logo", UpdateSalonLogo).RequireAuthorization();
@@ -312,7 +314,8 @@ public static partial class SalonEndpoints
                    a.status as "Status", c.name as "CustomerName", c.phone as "CustomerPhone",
                    sv.name as "ServiceName", st.display_name as "StaffName",
                    a.detalle as "Detalle", a.notes as "Notes",
-                   a.payment_method as "PaymentMethod", a.payment_status as "PaymentStatus"
+                   a.payment_method as "PaymentMethod", a.payment_status as "PaymentStatus",
+                   a.customer_id as "CustomerId"
             from public.appointments a
             join public.customers c on c.id = a.customer_id
             join public.services sv on sv.id = a.service_id
@@ -942,6 +945,42 @@ public static partial class SalonEndpoints
         return Results.Ok(customers);
     }
 
+    private static async Task<IResult> GetCustomerHistory(
+        Guid id,
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        CancellationToken cancellationToken)
+    {
+        var salonId = await GetSalonId(user, db, cancellationToken);
+        if (salonId is null) return Results.NotFound();
+
+        await using var connection = (NpgsqlConnection)db.Create();
+        await using var multi = await connection.QueryMultipleAsync(new CommandDefinition(
+            """
+            select id as "Id", name as "Name", phone as "Phone", email as "Email"
+            from public.customers
+            where id = @Id and salon_id = @SalonId;
+
+            select a.id as "Id", a.starts_at as "StartsAt", a.ends_at as "EndsAt",
+                   a.status as "Status", sv.name as "ServiceName", st.display_name as "StaffName",
+                   a.detalle as "Detalle", a.notes as "Notes",
+                   a.payment_method as "PaymentMethod", a.payment_status as "PaymentStatus",
+                   a.payment_amount as "PaymentAmount"
+            from public.appointments a
+            join public.services sv on sv.id = a.service_id
+            join public.staff st on st.id = a.staff_id
+            where a.salon_id = @SalonId and a.customer_id = @Id
+            order by a.starts_at desc;
+            """,
+            new { Id = id, SalonId = salonId },
+            cancellationToken: cancellationToken));
+
+        var customer = await multi.ReadSingleOrDefaultAsync<CustomerProfile>();
+        if (customer is null) return Results.NotFound();
+        var appointments = await multi.ReadAsync<CustomerHistoryAppointment>();
+        return Results.Ok(new { customer, appointments });
+    }
+
     private static async Task<IResult> GetStaff(
         ClaimsPrincipal user,
         IDbConnectionFactory db,
@@ -1272,7 +1311,8 @@ public static partial class SalonEndpoints
                        a.status as "Status", c.name as "CustomerName", c.phone as "CustomerPhone",
                        sv.name as "ServiceName", st.display_name as "StaffName",
                        a.detalle as "Detalle", a.notes as "Notes",
-                       a.payment_method as "PaymentMethod", a.payment_status as "PaymentStatus"
+                       a.payment_method as "PaymentMethod", a.payment_status as "PaymentStatus",
+                       a.customer_id as "CustomerId"
                 from public.appointments a
                 join public.customers c on c.id = a.customer_id
                 join public.services sv on sv.id = a.service_id
@@ -1384,7 +1424,31 @@ public static partial class SalonEndpoints
         var name = NullIfEmpty(request.CustomerName);
         var customerPhone = NullIfEmpty(request.CustomerPhone);
         var isWalkIn = customerPhone is null;
-        var id = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
+        var id = await UpsertCustomerByPhoneAsync(
+            connection,
+            transaction,
+            salonId,
+            isWalkIn ? "Cliente de paso" : name ?? "Cliente",
+            customerPhone ?? "Sin teléfono",
+            isWalkIn ? null : email,
+            isWalkIn,
+            ct);
+
+        return (id, isWalkIn && name is not null ? $"Cliente: {name}" : null, !isWalkIn);
+    }
+
+    private static Task<Guid> UpsertCustomerByPhoneAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        Guid salonId,
+        string name,
+        string rawPhone,
+        string? email,
+        bool isWalkIn,
+        CancellationToken ct)
+    {
+        var phone = isWalkIn ? rawPhone : WhatsAppService.NormalizeToE164(rawPhone) ?? rawPhone.Trim();
+        return connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
             """
             insert into public.customers (salon_id, name, phone, email)
             values (@SalonId, @Name, @Phone, @Email)
@@ -1393,10 +1457,35 @@ public static partial class SalonEndpoints
                 email = coalesce(excluded.email, public.customers.email)
             returning id
             """,
-            new { SalonId = salonId, IsWalkIn = isWalkIn, Name = isWalkIn ? "Cliente de paso" : name ?? "Cliente", Phone = customerPhone ?? "Sin teléfono", Email = isWalkIn ? null : email },
-            transaction, cancellationToken: ct));
+            new { SalonId = salonId, IsWalkIn = isWalkIn, Name = name, Phone = phone, Email = email },
+            transaction,
+            cancellationToken: ct));
+    }
 
-        return (id, isWalkIn && name is not null ? $"Cliente: {name}" : null, !isWalkIn);
+    private static async Task<IResult> UpdateAppointmentNotes(
+        Guid id,
+        UpdateAppointmentNotesRequest request,
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        CancellationToken cancellationToken)
+    {
+        var salonId = await GetSalonId(user, db, cancellationToken);
+        if (salonId is null) return Results.NotFound();
+
+        var notes = NullIfEmpty(request.Notes);
+        await using var connection = (NpgsqlConnection)db.Create();
+        var updated = await connection.QuerySingleOrDefaultAsync<UpdatedAppointmentNotes>(new CommandDefinition(
+            """
+            update public.appointments
+            set notes = @Notes,
+                detalle = case when detalle like 'Cliente: %' then detalle else @Notes end
+            where id = @Id and salon_id = @SalonId
+            returning id as "Id", notes as "Notes", detalle as "Detalle"
+            """,
+            new { Id = id, SalonId = salonId, Notes = notes },
+            cancellationToken: cancellationToken));
+
+        return updated is null ? Results.NotFound() : Results.Ok(updated);
     }
 
     private static async Task<IResult> CancelAppointment(
@@ -2243,25 +2332,15 @@ public static partial class SalonEndpoints
                 return Results.BadRequest(new { message = "El horario elegido está fuera del horario de atención." });
             }
 
-            var customerId = await connection.ExecuteScalarAsync<Guid>(
-                new CommandDefinition(
-                    """
-                    insert into public.customers (salon_id, name, phone, email)
-                    values (@SalonId, @Name, @Phone, @Email)
-                    on conflict (salon_id, phone) do update
-                    set name = excluded.name,
-                        email = coalesce(excluded.email, public.customers.email)
-                    returning id
-                    """,
-                    new
-                    {
-                        salonService.SalonId,
-                        Name = request.CustomerName.Trim(),
-                        Phone = request.CustomerPhone.Trim(),
-                        Email = customerEmail
-                    },
-                    transaction,
-                    cancellationToken: cancellationToken));
+            var customerId = await UpsertCustomerByPhoneAsync(
+                connection,
+                transaction,
+                salonService.SalonId,
+                request.CustomerName.Trim(),
+                request.CustomerPhone.Trim(),
+                customerEmail,
+                isWalkIn: false,
+                cancellationToken);
 
             var payOnline = paymentMethod == "mercadopago";
             var appointmentStatus = "confirmed";
@@ -3081,7 +3160,8 @@ public static partial class SalonEndpoints
         string? Detalle = null,
         string? Notes = null,
         string? PaymentMethod = null,
-        string? PaymentStatus = null);
+        string? PaymentStatus = null,
+        Guid? CustomerId = null);
     private sealed record ServiceItem(
         Guid Id,
         string Name,
@@ -3106,6 +3186,24 @@ public static partial class SalonEndpoints
         string? Email,
         int AppointmentCount,
         DateTime? LastAppointmentAt);
+    private sealed record CustomerProfile(
+        Guid Id,
+        string Name,
+        string Phone,
+        string? Email);
+    private sealed record UpdatedAppointmentNotes(Guid Id, string? Notes, string? Detalle);
+    private sealed record CustomerHistoryAppointment(
+        Guid Id,
+        DateTime StartsAt,
+        DateTime EndsAt,
+        string Status,
+        string ServiceName,
+        string StaffName,
+        string? Detalle,
+        string? Notes,
+        string? PaymentMethod,
+        string? PaymentStatus,
+        decimal? PaymentAmount);
     private sealed class StaffListItem
     {
         public Guid Id { get; init; }
@@ -3237,6 +3335,8 @@ public sealed record CreateServiceRequest(
     Guid[]? StaffIds = null);
 
 public sealed record UpdateServiceRequest(bool? Active, decimal? Price);
+
+public sealed record UpdateAppointmentNotesRequest(string? Notes);
 
 public sealed record UpdateSalonLogoRequest(string? LogoUrl);
 

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ChevronRight, Plus, X } from 'lucide-react'
+import { ChevronRight, History, Plus, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { AppointmentBadgeLegend, AppointmentBadges } from '../components/AppointmentBadges'
+import { CustomerHistoryDialog } from '../components/CustomerHistoryDialog'
 import { apiGet, apiPatch, apiPost } from '../lib/api'
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
@@ -34,6 +35,7 @@ type Appointment = {
   notes?: string | null
   paymentMethod?: string | null
   paymentStatus?: string | null
+  customerId?: string | null
 }
 
 type ServiceOption = {
@@ -147,6 +149,11 @@ export function CalendarPage() {
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState<string | null>(null)
+  const [historyTarget, setHistoryTarget] = useState<{
+    customerId: string
+    customerName: string
+    appointmentId: string
+  } | null>(null)
   const cancelDialogRef = useRef<HTMLDialogElement>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [catalogLoaded, setCatalogLoaded] = useState(false)
@@ -596,8 +603,8 @@ export function CalendarPage() {
             {selectedAppointments.length ? (
               <div className="agenda-lista">
                 {selectedAppointments.map((appointment) => {
-                  const canRecordPayment = appointment.paymentMethod === 'salon'
-                    && appointment.paymentStatus === 'unpaid'
+                  const canRecordPayment = (appointment.paymentStatus === 'unpaid'
+                    || appointment.paymentStatus === 'pending')
                     && appointment.status !== 'cancelled'
                   const canCancel = appointment.status === 'pending' || appointment.status === 'confirmed'
                   return (
@@ -617,14 +624,32 @@ export function CalendarPage() {
                         <span>{appointment.customerPhone || 'Sin teléfono'}</span>
                       </div>
                       <div className="agenda-elemento-datos">
-                        <AppointmentDetailTooltip appointment={appointment} />
-                        <AppointmentBadges
-                          status={appointment.status}
-                          paymentMethod={appointment.paymentMethod}
-                          paymentStatus={appointment.paymentStatus}
-                        />
-                        {canRecordPayment || canCancel ? (
+                        <div className="agenda-elemento-estados">
+                          <AppointmentDetailTooltip appointment={appointment} />
+                          <AppointmentBadges
+                            status={appointment.status}
+                            paymentMethod={appointment.paymentMethod}
+                            paymentStatus={appointment.paymentStatus}
+                          />
+                        </div>
+                        {appointment.customerId || canRecordPayment || canCancel ? (
                           <div className="agenda-elemento-acciones">
+                            {appointment.customerId ? (
+                              <button
+                                type="button"
+                                className="agenda-elemento-historial-accion"
+                                onClick={() =>
+                                  setHistoryTarget({
+                                    customerId: appointment.customerId!,
+                                    customerName: appointment.customerName,
+                                    appointmentId: appointment.id,
+                                  })
+                                }
+                              >
+                                <History size={12} strokeWidth={2} aria-hidden="true" />
+                                Historial
+                              </button>
+                            ) : null}
                             {canRecordPayment ? (
                               <button
                                 type="button"
@@ -1037,6 +1062,27 @@ export function CalendarPage() {
           </section>
         </div>
       ) : null}
+      <CustomerHistoryDialog
+        customerId={historyTarget?.customerId ?? null}
+        customerName={historyTarget?.customerName ?? null}
+        highlightAppointmentId={historyTarget?.appointmentId ?? null}
+        accessToken={session?.access_token ?? null}
+        onClose={() => setHistoryTarget(null)}
+        onNotesUpdated={(appointmentId, updatedNotes, updatedDetalle) => {
+          setData((current) =>
+            current
+              ? {
+                  ...current,
+                  appointments: current.appointments.map((item) =>
+                    item.id === appointmentId
+                      ? { ...item, notes: updatedNotes, detalle: updatedDetalle }
+                      : item,
+                  ),
+                }
+              : current,
+          )
+        }}
+      />
     </div>
   )
 }

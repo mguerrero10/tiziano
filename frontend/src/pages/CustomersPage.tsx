@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { History } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
+import { CustomerHistoryDialog } from '../components/CustomerHistoryDialog'
 import { apiGet } from '../lib/api'
 
 type Customer = {
@@ -20,6 +22,7 @@ export function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
 
   useEffect(() => {
     if (!session) return
@@ -79,15 +82,20 @@ export function CustomersPage() {
       <section className="tarjeta-panel tabla-tarjeta">
         {error ? <p className="error">{error}</p> : null}
         {visibleCustomers.length ? (
-          <div className="datos-tabla">
+          <div className="datos-tabla clientes-tabla">
             <div className="datos-tabla-cabecera">
               <span>Cliente</span>
               <span>Contacto</span>
               <span>Turnos</span>
               <span>Última visita</span>
+              <span>Historial</span>
             </div>
             {visibleCustomers.map((customer) => (
-              <article className="datos-tabla-fila" key={customer.id}>
+              <article
+                className="datos-tabla-fila clientes-fila-interactiva"
+                key={customer.id}
+                onClick={() => setSelectedCustomer(customer)}
+              >
                 <strong>{customer.name}</strong>
                 <span>{customer.phone || 'Sin teléfono'}<small>{customer.email}</small></span>
                 <span>{customer.appointmentCount}</span>
@@ -95,6 +103,20 @@ export function CustomersPage() {
                   {customer.lastAppointmentAt
                     ? new Date(customer.lastAppointmentAt).toLocaleDateString('es-AR')
                     : '—'}
+                </span>
+                <span className="clientes-historial-celda">
+                  <button
+                    type="button"
+                    className="clientes-historial-boton"
+                    aria-label={`Ver historial de ${customer.name}`}
+                    title="Ver historial"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setSelectedCustomer(customer)
+                    }}
+                  >
+                    <History size={16} strokeWidth={1.8} aria-hidden="true" />
+                  </button>
                 </span>
               </article>
             ))}
@@ -110,6 +132,12 @@ export function CustomersPage() {
           </div>
         ) : null}
       </section>
+      <CustomerHistoryDialog
+        customerId={selectedCustomer?.id ?? null}
+        customerName={selectedCustomer?.name ?? null}
+        accessToken={session?.access_token ?? null}
+        onClose={() => setSelectedCustomer(null)}
+      />
     </div>
   )
 }

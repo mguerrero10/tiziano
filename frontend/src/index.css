@@ -3988,18 +3988,27 @@ button.primary.primary-peligro:hover:not(:disabled) {
 }
 
 .agenda-elemento-datos {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   justify-self: end;
   gap: 8px;
   max-width: 100%;
 }
 
+.agenda-elemento-estados {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .agenda-elemento-acciones {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 
@@ -5307,4 +5316,251 @@ a.primary.primary-claro:hover {
   margin-top: 2px;
   color: #7a6a60;
   font-size: 12px;
+}
+
+/* Historial de clientes */
+.clientes-tabla .datos-tabla-cabecera,
+.clientes-tabla .datos-tabla-fila {
+  grid-template-columns: minmax(150px, 1.4fr) minmax(170px, 1.4fr) 80px 120px 84px;
+}
+
+.clientes-tabla .datos-tabla-cabecera > span:last-child {
+  text-align: center;
+}
+
+.clientes-fila-interactiva {
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.clientes-fila-interactiva:hover {
+  background: #f8f0e8;
+}
+
+.clientes-historial-celda {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.clientes-historial-boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #2b211c24;
+  border-radius: 8px;
+  background: #fffaf6;
+  color: #2b211c;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.clientes-historial-boton:hover {
+  background: #f3e7dc;
+  border-color: #2b211c40;
+}
+
+.agenda-elemento-historial-accion {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid rgba(43, 33, 28, 0.2);
+  border-radius: 9px;
+  background: rgba(43, 33, 28, 0.05);
+  color: #3d3029;
+  font: 650 0.72rem "Inter", sans-serif;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.agenda-elemento-historial-accion:hover {
+  background: rgba(43, 33, 28, 0.11);
+  border-color: rgba(43, 33, 28, 0.34);
+}
+
+.historial-cliente-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.historial-cliente-estado {
+  margin: 12px 0;
+  color: #7a6a60;
+  font-size: 14px;
+}
+
+.historial-cliente-vacio {
+  padding: 28px 16px;
+}
+
+.historial-cliente-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.historial-visita-card {
+  padding: 14px 16px;
+  border: 1px solid #2b211c18;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.historial-visita-card.es-actual {
+  border-color: #8c5a3c66;
+  background: #fff7ef;
+}
+
+.historial-visita-cabecera {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.historial-visita-titulo-fila {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.historial-visita-titulo-fila strong {
+  font-size: 14px;
+  color: #2b211c;
+}
+
+.historial-visita-etiqueta-actual {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #8c5a3c1f;
+  color: #6e4229;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.historial-visita-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  color: #7a6a60;
+  font-size: 12px;
+}
+
+.historial-visita-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.historial-visita-notas {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #2b211c12;
+}
+
+.historial-nota-vista {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.historial-nota-vista p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #2b211c;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.historial-nota-vista p.historial-nota-vacia {
+  color: #8d7d73;
+  font-style: italic;
+}
+
+.historial-nota-editar-boton {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid #2b211c20;
+  border-radius: 8px;
+  background: transparent;
+  color: #5c4d44;
+  font: 500 12px "Inter", sans-serif;
+  cursor: pointer;
+}
+
+.historial-nota-editar-boton:hover {
+  background: #f5ede6;
+  color: #2b211c;
+}
+
+.historial-nota-editor textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid #2b211c29;
+  border-radius: 9px;
+  background: #fffaf6;
+  color: #2b211c;
+  font: 400 13px/1.45 "Inter", sans-serif;
+  resize: vertical;
+}
+
+.historial-nota-editor textarea:focus {
+  outline: 2px solid #8c5a3c44;
+  border-color: #8c5a3c;
+}
+
+.historial-nota-editor-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.historial-nota-editor-acciones .boton-principal,
+.historial-nota-editor-acciones .boton-secundario {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font: 500 12px "Inter", sans-serif;
+  cursor: pointer;
+}
+
+.historial-nota-editor-acciones .boton-principal {
+  border: 0;
+  background: #2b211c;
+  color: #fffaf6;
+}
+
+.historial-nota-editor-acciones .boton-secundario {
+  border: 1px solid #2b211c24;
+  background: transparent;
+  color: #2b211c;
+}
+
+@media (max-width: 720px) {
+  .clientes-tabla .datos-tabla-cabecera,
+  .clientes-tabla .datos-tabla-fila {
+    grid-template-columns: 1fr;
+  }
+
+  .clientes-historial-celda {
+    justify-content: flex-start;
+  }
+
+  .historial-nota-vista {
+    flex-direction: column;
+  }
 }
