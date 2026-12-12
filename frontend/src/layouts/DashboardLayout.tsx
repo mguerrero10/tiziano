@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { useAuth } from '../auth/AuthProvider'
+import { isSalonManager, useAuth } from '../auth/AuthProvider'
 import { Brand } from '../components/Brand'
 import { hasBookingModules, hasModule } from '../lib/modules'
 import { supabase } from '../lib/supabase'
@@ -131,6 +131,16 @@ export function DashboardLayout() {
   const enabledModules = me?.enabledModules ?? []
   const showBooking = hasBookingModules(enabledModules)
   const showProducts = hasModule(enabledModules, 'products')
+  const canManageSalon = isSalonManager(me)
+  const roleLabel = platform
+    ? 'Plataforma'
+    : me?.salonRole === 'staff'
+      ? 'Recepción'
+      : 'Peluquería'
+  const storeItems: SidebarItem[] = [
+    ...(canManageSalon ? [{ to: '/productos', label: 'Productos', icon: Package }] : []),
+    { to: '/pedidos', label: 'Pedidos', icon: CreditCard },
+  ]
 
   const activeGroup = getActiveGroup(location.pathname, platform)
   const expandedGroup = groupOverride.pathname === location.pathname
@@ -245,21 +255,18 @@ export function DashboardLayout() {
                 { to: '/agenda', label: 'Agenda', icon: CalendarDays },
                 { to: '/clientes', label: 'Clientes', icon: UsersRound },
               ]) : null}
-              {showBooking ? renderGroup('salon', 'Equipo y servicios', BriefcaseBusiness, [
+              {showBooking && canManageSalon ? renderGroup('salon', 'Equipo y servicios', BriefcaseBusiness, [
                 { to: '/servicios', label: 'Servicios', icon: CheckCircle },
                 { to: '/profesionales', label: 'Profesionales', icon: UsersRound },
               ]) : null}
               {showProducts ? (
-                renderGroup('store', 'Gestión de tienda', ShoppingCart, [
-                  { to: '/productos', label: 'Productos', icon: Package },
-                  { to: '/pedidos', label: 'Pedidos', icon: CreditCard },
-                ])
+                renderGroup('store', 'Gestión de tienda', ShoppingCart, storeItems)
               ) : null}
               {showBooking || showProducts ? renderGroup('finance', 'Finanzas', CreditCard, [
                 { to: '/finanzas', label: 'Ingresos', icon: CreditCard },
               ]) : null}
 
-              {me?.hasSalon ? (
+              {me?.hasSalon && canManageSalon ? (
                 <>
                   <span className="barra-lateral-rotulo barra-lateral-rotulo-secundario">Administración</span>
                   <SidebarLink item={{ to: '/ajustes', label: 'Ajustes del salón', icon: Settings }}
@@ -328,7 +335,7 @@ export function DashboardLayout() {
                 <span className="avatar">{initials}</span>
                 <span className="usuario-boton-texto">
                   <strong>{name}</strong>
-                  <small>{platform ? 'Plataforma' : 'Peluquería'}</small>
+                  <small>{roleLabel}</small>
                 </span>
                 <ChevronRight size={16} strokeWidth={1.8} />
               </button>
@@ -344,9 +351,9 @@ export function DashboardLayout() {
                   </div>
                   <div className="usuario-desplegable-datos">
                     <span>Rol</span>
-                    <strong>{platform ? 'Plataforma' : 'Peluquería'}</strong>
+                    <strong>{roleLabel}</strong>
                   </div>
-                  {!platform && me?.hasSalon ? (
+                  {!platform && me?.hasSalon && canManageSalon ? (
                     <NavLink
                       to="/ajustes"
                       className="usuario-desplegable-enlace"

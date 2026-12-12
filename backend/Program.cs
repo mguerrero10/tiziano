@@ -172,6 +172,7 @@ app.MapGet("/api/me", async (ClaimsPrincipal user, IDbConnectionFactory db, Canc
     Guid.TryParse(id, out var userId);
     var platformAdmin = false;
     var hasSalon = false;
+    string? salonRole = null;
     string[] enabledModules = [];
     MeSalonRow? salon = null;
     if (userId != Guid.Empty && db.IsConfigured)
@@ -182,10 +183,10 @@ app.MapGet("/api/me", async (ClaimsPrincipal user, IDbConnectionFactory db, Canc
             await using var connection = (NpgsqlConnection)db.Create();
             await connection.OpenAsync(cancellationToken);
 
-            var salonId = await connection.ExecuteScalarAsync<Guid?>(
+            var membership = await connection.QuerySingleOrDefaultAsync<MeMembershipRow>(
                 new CommandDefinition(
                     """
-                    select s.id
+                    select s.id as "SalonId", sm.role as "Role"
                     from public.salon_members sm
                     join public.salons s on s.id = sm.salon_id
                     where sm.user_id = @UserId and s.active
@@ -195,6 +196,8 @@ app.MapGet("/api/me", async (ClaimsPrincipal user, IDbConnectionFactory db, Canc
                     new { UserId = userId },
                     cancellationToken: cancellationToken));
 
+            var salonId = membership?.SalonId;
+            salonRole = membership?.Role;
             hasSalon = salonId is not null;
 
             if (salonId is not null)
@@ -245,7 +248,7 @@ app.MapGet("/api/me", async (ClaimsPrincipal user, IDbConnectionFactory db, Canc
         }
     }
 
-    return Results.Ok(new { id, email, role, platformAdmin, hasSalon, enabledModules, salon });
+    return Results.Ok(new { id, email, role, salonRole, platformAdmin, hasSalon, enabledModules, salon });
 }).RequireAuthorization();
 
 app.MapSalonEndpoints();
@@ -253,4 +256,5 @@ app.MapPlatformEndpoints();
 
 app.Run();
 
+file sealed record MeMembershipRow(Guid SalonId, string Role);
 file sealed record MeSalonRow(Guid Id, string Name, string Slug, string? LogoUrl, bool StoreEnabled);

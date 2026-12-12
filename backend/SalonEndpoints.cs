@@ -587,13 +587,13 @@ public static partial class SalonEndpoints
             return Results.BadRequest(new { message = "El stock no puede ser negativo." });
         }
 
-        var salonId = await GetSalonId(user, db, cancellationToken);
-        if (salonId is null)
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
         {
-            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+            return accessError;
         }
 
-        if (!await SalonHasProductsModule(salonId.Value, db, cancellationToken))
+        if (!await SalonHasProductsModule(salonId, db, cancellationToken))
         {
             return Results.Json(
                 new { message = "El módulo de productos no está habilitado." },
@@ -601,7 +601,7 @@ public static partial class SalonEndpoints
         }
 
         var imageUrl = NullIfEmpty(request.ImageUrl);
-        if (imageUrl is not null && !IsOwnSalonProductImageUrl(imageUrl, salonId.Value))
+        if (imageUrl is not null && !IsOwnSalonProductImageUrl(imageUrl, salonId))
         {
             return Results.BadRequest(new { message = "La imagen tiene que ser una foto subida para este salón." });
         }
@@ -679,13 +679,13 @@ public static partial class SalonEndpoints
             return Results.BadRequest(new { message = "El stock no puede ser negativo." });
         }
 
-        var salonId = await GetSalonId(user, db, cancellationToken);
-        if (salonId is null)
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
         {
-            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+            return accessError;
         }
 
-        if (!await SalonHasProductsModule(salonId.Value, db, cancellationToken))
+        if (!await SalonHasProductsModule(salonId, db, cancellationToken))
         {
             return Results.Json(
                 new { message = "El módulo de productos no está habilitado." },
@@ -696,7 +696,7 @@ public static partial class SalonEndpoints
         if (imageUrl is not null)
         {
             imageUrl = string.IsNullOrWhiteSpace(imageUrl) ? null : imageUrl.Trim();
-            if (imageUrl is not null && !IsOwnSalonProductImageUrl(imageUrl, salonId.Value))
+            if (imageUrl is not null && !IsOwnSalonProductImageUrl(imageUrl, salonId))
             {
                 return Results.BadRequest(new { message = "La imagen tiene que ser una foto subida para este salón." });
             }
@@ -771,13 +771,13 @@ public static partial class SalonEndpoints
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
-        var salonId = await GetSalonId(user, db, cancellationToken);
-        if (salonId is null)
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
         {
-            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+            return accessError;
         }
 
-        if (!await SalonHasProductsModule(salonId.Value, db, cancellationToken))
+        if (!await SalonHasProductsModule(salonId, db, cancellationToken))
         {
             return Results.Json(
                 new { message = "El módulo de productos no está habilitado." },
@@ -814,7 +814,12 @@ public static partial class SalonEndpoints
         IDbConnectionFactory db,
         CancellationToken cancellationToken)
     {
-        var salonId = (await GetSalonId(user, db, cancellationToken))!.Value;
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
+        {
+            return accessError;
+        }
+
         var staffIds = (request.StaffIds ?? []).Distinct().ToArray();
 
         await using var connection = (NpgsqlConnection)db.Create();
@@ -873,10 +878,10 @@ public static partial class SalonEndpoints
             return Results.BadRequest(new { message = "El precio no puede ser negativo." });
         }
 
-        var salonId = await GetSalonId(user, db, cancellationToken);
-        if (salonId is null)
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
         {
-            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+            return accessError;
         }
 
         await using var connection = (NpgsqlConnection)db.Create();
@@ -1039,10 +1044,10 @@ public static partial class SalonEndpoints
             return Results.BadRequest(new { message = "El nombre puede tener hasta 80 caracteres." });
         }
 
-        var salonId = await GetSalonId(user, db, cancellationToken);
-        if (salonId is null)
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
         {
-            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+            return accessError;
         }
 
         var serviceIds = (request.ServiceIds ?? []).Where(id => id != Guid.Empty).Distinct().ToArray();
@@ -1127,7 +1132,7 @@ public static partial class SalonEndpoints
                     cancellationToken: cancellationToken));
         }
 
-        var created = await GetStaffByIdAsync(connection, transaction, salonId.Value, staffId, cancellationToken);
+        var created = await GetStaffByIdAsync(connection, transaction, salonId, staffId, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return Results.Ok(created);
@@ -1151,7 +1156,12 @@ public static partial class SalonEndpoints
             return Results.BadRequest(new { message = "Indicá el nombre del profesional." });
         }
 
-        var salonId = (await GetSalonId(user, db, cancellationToken))!.Value;
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
+        {
+            return accessError;
+        }
+
         var serviceIds = request.ServiceIds?.Where(serviceId => serviceId != Guid.Empty).Distinct().ToArray();
 
         await using var connection = (NpgsqlConnection)db.Create();
@@ -2924,13 +2934,13 @@ public static partial class SalonEndpoints
             return Results.BadRequest(new { message = "Indicá si la tienda está visible para clientes." });
         }
 
-        var salonId = await GetSalonId(user, db, cancellationToken);
-        if (salonId is null)
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
         {
-            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+            return accessError;
         }
 
-        if (!await SalonHasProductsModule(salonId.Value, db, cancellationToken))
+        if (!await SalonHasProductsModule(salonId, db, cancellationToken))
         {
             return Results.Json(
                 new { message = "El módulo de productos no está habilitado." },
@@ -2959,10 +2969,10 @@ public static partial class SalonEndpoints
         IDbConnectionFactory db,
         CancellationToken cancellationToken)
     {
-        var salonId = await GetSalonId(user, db, cancellationToken);
-        if (salonId is null)
+        var (salonId, accessError) = await RequireSalonManagerAsync(user, db, cancellationToken);
+        if (accessError is not null)
         {
-            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+            return accessError;
         }
 
         if (request.LogoUrl is null)
@@ -2971,7 +2981,7 @@ public static partial class SalonEndpoints
         }
 
         var logoUrl = string.IsNullOrWhiteSpace(request.LogoUrl) ? null : request.LogoUrl.Trim();
-        if (logoUrl is not null && !IsOwnSalonLogoUrl(logoUrl, salonId.Value))
+        if (logoUrl is not null && !IsOwnSalonLogoUrl(logoUrl, salonId))
         {
             return Results.BadRequest(new { message = "El logo tiene que ser una imagen para el salon." });
         }
@@ -3045,7 +3055,28 @@ public static partial class SalonEndpoints
                 cancellationToken: cancellationToken));
     }
 
-    private static async Task<Guid?> GetSalonId(
+    private static async Task<(Guid SalonId, IResult? Error)> RequireSalonManagerAsync(
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        CancellationToken cancellationToken)
+    {
+        var membership = await GetSalonMembership(user, db, cancellationToken);
+        if (membership is null)
+        {
+            return (Guid.Empty, Results.NotFound(new { message = "No se encontró una peluquería para este usuario." }));
+        }
+
+        if (membership.Role is not ("owner" or "admin"))
+        {
+            return (Guid.Empty, Results.Json(
+                new { message = "No tenés permisos para administrar esta sección." },
+                statusCode: StatusCodes.Status403Forbidden));
+        }
+
+        return (membership.SalonId, null);
+    }
+
+    private static async Task<SalonMembership?> GetSalonMembership(
         ClaimsPrincipal user,
         IDbConnectionFactory db,
         CancellationToken cancellationToken)
@@ -3056,10 +3087,10 @@ public static partial class SalonEndpoints
         }
 
         await using var connection = (NpgsqlConnection)db.Create();
-        return await connection.ExecuteScalarAsync<Guid?>(
+        return await connection.QuerySingleOrDefaultAsync<SalonMembership>(
             new CommandDefinition(
                 """
-                select s.id
+                select s.id as "SalonId", sm.role as "Role"
                 from public.salon_members sm
                 join public.salons s on s.id = sm.salon_id
                 where sm.user_id = @UserId and s.active
@@ -3069,6 +3100,12 @@ public static partial class SalonEndpoints
                 new { UserId = userId },
                 cancellationToken: cancellationToken));
     }
+
+    private static async Task<Guid?> GetSalonId(
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        CancellationToken cancellationToken) =>
+        (await GetSalonMembership(user, db, cancellationToken))?.SalonId;
 
     private static bool TryGetUserId(ClaimsPrincipal user, out Guid userId) =>
         Guid.TryParse(user.FindFirstValue("sub"), out userId);
@@ -3094,6 +3131,7 @@ public static partial class SalonEndpoints
     private static string? NullIfEmpty(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    private sealed record SalonMembership(Guid SalonId, string Role);
     private sealed record SalonModuleItem(string Key, string Name);
     private sealed record SalonSummary(Guid Id, string Name, string Slug, string Timezone, string Role);
     private static async Task<List<DashboardRankPoint>> ReadTopProductsAsync(

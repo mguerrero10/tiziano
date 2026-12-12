@@ -3,6 +3,7 @@ import { AuthProvider } from './auth/AuthProvider'
 import { ModuleRoute } from './components/ModuleRoute'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { PlatformRoute } from './components/PlatformRoute'
+import { SalonAdminRoute } from './components/SalonAdminRoute'
 import { DashboardLayout } from './layouts/DashboardLayout'
 import { BOOKING_MODULES } from './lib/modules'
 import { BookingPage } from './pages/BookingPage'
@@ -60,17 +61,21 @@ export default function App() {
             <Route
               path="/servicios"
               element={
-                <ModuleRoute anyOf={BOOKING_MODULES}>
-                  <ServicesPage />
-                </ModuleRoute>
+                <SalonAdminRoute>
+                  <ModuleRoute anyOf={BOOKING_MODULES}>
+                    <ServicesPage />
+                  </ModuleRoute>
+                </SalonAdminRoute>
               }
             />
             <Route
               path="/profesionales"
               element={
-                <ModuleRoute anyOf={BOOKING_MODULES}>
-                  <StaffPage />
-                </ModuleRoute>
+                <SalonAdminRoute>
+                  <ModuleRoute anyOf={BOOKING_MODULES}>
+                    <StaffPage />
+                  </ModuleRoute>
+                </SalonAdminRoute>
               }
             />
             <Route
@@ -102,14 +107,23 @@ export default function App() {
             <Route
               path="/productos"
               element={
-                <ModuleRoute module="products">
-                  <ProductsPage />
-                </ModuleRoute>
+                <SalonAdminRoute>
+                  <ModuleRoute module="products">
+                    <ProductsPage />
+                  </ModuleRoute>
+                </SalonAdminRoute>
               }
             />
             <Route path="/pedidos" element={<ModuleRoute module="products"><OrdersPage /></ModuleRoute>} />
             <Route path="/faqs" element={<FaqsPage />} />
-            <Route path="/ajustes" element={<SettingsPage />} />
+            <Route
+              path="/ajustes"
+              element={
+                <SalonAdminRoute>
+                  <SettingsPage />
+                </SalonAdminRoute>
+              }
+            />
           </Route>
           <Route
             element={

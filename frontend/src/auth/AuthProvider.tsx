@@ -22,10 +22,15 @@ export type SalonProfile = {
 export type Me = {
   id: string | null
   email: string | null
+  salonRole: string | null
   platformAdmin: boolean
   hasSalon: boolean
   enabledModules: string[]
   salon: SalonProfile | null
+}
+
+export function isSalonManager(me: Me | null | undefined) {
+  return me?.salonRole === 'owner' || me?.salonRole === 'admin'
 }
 
 type AuthContextValue = {
@@ -75,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMe({
         id: current.user.id,
         email: current.user.email ?? null,
+        salonRole: null,
         platformAdmin: false,
         hasSalon: false,
         enabledModules: [],
@@ -99,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setMe({
           id: session.user.id,
           email: session.user.email ?? null,
+          salonRole: null,
           platformAdmin: false,
           hasSalon: false,
           enabledModules: [],
