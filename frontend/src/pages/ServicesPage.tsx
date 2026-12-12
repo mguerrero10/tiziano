@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { apiGet, apiPatch, apiPost } from '../lib/api'
 import { BOOKING_MODULES, MODULE_LABELS } from '../lib/modules'
-
-type PriceUpdateDirection = 'increase' | 'decrease'
+import { PriceUpdateDialog } from '../components/PriceUpdateDialog'
 
 type Service = {
   id: string
@@ -66,9 +65,6 @@ export function ServicesPage() {
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null)
   const [priceDraft, setPriceDraft] = useState('')
   const [priceUpdateOpen, setPriceUpdateOpen] = useState(false)
-  const [priceUpdateDirection, setPriceUpdateDirection] = useState<PriceUpdateDirection>('increase')
-  const [priceUpdatePercentage, setPriceUpdatePercentage] = useState('')
-  const [updatingPrices, setUpdatingPrices] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
@@ -172,58 +168,6 @@ export function ServicesPage() {
     await patchService(service.id, { price })
   }
 
-  function openPriceUpdate() {
-    setPriceUpdateOpen(true)
-    setPriceUpdateDirection('increase')
-    setPriceUpdatePercentage('')
-    setError(null)
-  }
-
-  function closePriceUpdate() {
-    if (updatingPrices) return
-    setPriceUpdateOpen(false)
-    setPriceUpdateDirection('increase')
-    setPriceUpdatePercentage('')
-  }
-
-  async function applyPriceUpdate() {
-    if (!session) return
-
-    const percentage = Number(priceUpdatePercentage.trim().replace(',', '.'))
-    if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 1000) {
-      setError('Ingresá un porcentaje válido.')
-      return
-    }
-    if (services.length === 0) {
-      setError('No hay servicios para actualizar.')
-      return
-    }
-
-    setUpdatingPrices(true)
-    setError(null)
-    try {
-      const multiplier = priceUpdateDirection === 'increase'
-        ? 1 + percentage / 100
-        : 1 - percentage / 100
-      const updatedServices = await Promise.all(
-        services.map(async (service) => {
-          const price = Math.round(service.price * multiplier * 100) / 100
-          return apiPatch<Service>(`/api/services/${service.id}`, session.access_token, { price })
-        }),
-      )
-
-      setServices(updatedServices)
-      setEditingPriceId(null)
-      setPriceUpdateOpen(false)
-      setPriceUpdateDirection('increase')
-      setPriceUpdatePercentage('')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudieron actualizar los precios.')
-    } finally {
-      setUpdatingPrices(false)
-    }
-  }
-
   function openCreateService() {
     const defaultModule = activeModule !== 'all' && enabledBookingModules.includes(activeModule as (typeof BOOKING_MODULES)[number])
       ? activeModule
@@ -307,15 +251,15 @@ export function ServicesPage() {
           <button
             type="button"
             className="secundario"
-            disabled={!session || updatingPrices}
-            onClick={openPriceUpdate}
+            disabled={!session}
+            onClick={() => setPriceUpdateOpen(true)}
           >
             Actualizar precios
           </button>
           <button
             type="button"
             className="primary primary-solid"
-            disabled={!session || enabledBookingModules.length === 0 || updatingPrices}
+            disabled={!session || enabledBookingModules.length === 0}
             onClick={openCreateService}
           >
             Nuevo servicio
@@ -605,65 +549,19 @@ export function ServicesPage() {
       ) : null}
 
       {priceUpdateOpen ? (
-        <div className="modal-fondo" role="presentation" onClick={closePriceUpdate}>
-          <div
-            className="modal-tarjeta modal-tarjeta-form"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="price-update-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <form
-              className="modal-form"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void applyPriceUpdate()
-              }}
-            >
-              <h2 id="price-update-title">Actualizar precios</h2>
-              <p className="modal-tarjeta-subheader">
-                Aplicá un porcentaje a todos los servicios del catálogo.
-              </p>
-
-              <label>
-                Acción
-                <select
-                  value={priceUpdateDirection}
-                  disabled={updatingPrices}
-                  onChange={(event) => setPriceUpdateDirection(event.target.value as PriceUpdateDirection)}
-                >
-                  <option value="increase">Aumentar</option>
-                  <option value="decrease">Disminuir</option>
-                </select>
-              </label>
-
-              <label>
-                Porcentaje
-                <input
-                  type="number"
-                  min="0"
-                  max="1000"
-                  step="0.1"
-                  value={priceUpdatePercentage}
-                  disabled={updatingPrices}
-                  autoFocus
-                  onChange={(event) => setPriceUpdatePercentage(event.target.value)}
-                />
-              </label>
-
-              <p className="atenuado">Se actualizarán {services.length} servicios.</p>
-
-              <div className="modal-form-acciones">
-                <button type="button" className="secundario" disabled={updatingPrices} onClick={closePriceUpdate}>
-                  Cancelar
-                </button>
-                <button type="submit" className="primary" disabled={updatingPrices}>
-                  {updatingPrices ? 'Actualizando...' : 'Aplicar'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <PriceUpdateDialog
+          items={services}
+          endpoint="/api/services"
+          accessToken={session?.access_token ?? null}
+          subtitle="Aplicá un porcentaje a todos los servicios del catálogo."
+          itemLabelSingular="servicio"
+          itemLabelPlural="servicios"
+          onClose={() => setPriceUpdateOpen(false)}
+          onUpdated={(updatedServices) => {
+            setServices(updatedServices)
+            setEditingPriceId(null)
+          }}
+        />
       ) : null}
     </div>
   )

@@ -3,6 +3,7 @@
   font-size: 14px;
   color: #2b211c;
   background: #f3e8e1;
+  accent-color: #a85d64;
   -webkit-font-smoothing: antialiased;
   color-scheme: light;
 }
@@ -2104,6 +2105,32 @@ code {
   gap: 6px;
   font-size: 12px;
   color: #7a6a60;
+}
+
+.servicio-seleccion-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.servicio-seleccion-accion {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #8f474e;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.servicio-seleccion-accion:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.servicio-seleccion-accion:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .modal-tarjeta-profesionales {

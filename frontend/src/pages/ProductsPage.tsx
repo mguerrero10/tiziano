@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { hasModule } from '../lib/modules'
 import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 import { uploadProductImage } from '../lib/productImage'
+import { PriceUpdateDialog } from '../components/PriceUpdateDialog'
 
 type Product = {
   id: string
@@ -98,6 +99,7 @@ export function ProductsPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<Product | null>(null)
   const [productToDelete, setProductToDelete] = useState<Product | null>(null)
+  const [priceUpdateOpen, setPriceUpdateOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [brandFilter, setBrandFilter] = useState<string[]>([])
@@ -328,6 +330,16 @@ export function ProductsPage() {
     }
   }
 
+  function handlePricesUpdated(updatedProducts: Product[]) {
+    const updatedById = new Map(updatedProducts.map((item) => [item.id, item]))
+    setProducts((current) => current.map((item) => updatedById.get(item.id) ?? item))
+    setMessage(
+      updatedProducts.length === 1
+        ? 'Se actualizó el precio de 1 producto.'
+        : `Se actualizaron los precios de ${updatedProducts.length} productos.`,
+    )
+  }
+
   const categories = useMemo(() => {
     const names = new Set<string>()
     for (const product of products) {
@@ -468,6 +480,22 @@ export function ProductsPage() {
   }
 
   const hasUncategorized = products.some((product) => !product.category)
+  const priceUpdateCategoryOptions = useMemo(() => {
+    const options = categories.map((category) => ({
+      key: category,
+      label: category,
+      count: categoryCounts.get(category) ?? 0,
+    }))
+    if (hasUncategorized) {
+      options.push({
+        key: '__none__',
+        label: 'Sin categoría',
+        count: categoryCounts.get('__none__') ?? 0,
+      })
+    }
+    return options
+  }, [categories, categoryCounts, hasUncategorized])
+
   const previewImage = imagePreview ?? editing?.imageUrl ?? null
   const storePublicUrl = me?.salon?.slug ? `/s/${me.salon.slug}/tienda` : null
   const storeVisible = me?.salon?.storeEnabled === true
@@ -486,6 +514,14 @@ export function ProductsPage() {
               Ver tienda pública
             </a>
           ) : null}
+          <button
+            type="button"
+            className="secundario"
+            disabled={!session || loading}
+            onClick={() => setPriceUpdateOpen(true)}
+          >
+            Actualizar precios
+          </button>
           <button
             type="button"
             className="primary primary-solid primary-compacta"
@@ -993,6 +1029,22 @@ export function ProductsPage() {
             </form>
           </div>
         </div>
+      ) : null}
+
+      {priceUpdateOpen ? (
+        <PriceUpdateDialog
+          items={products}
+          endpoint="/api/products"
+          accessToken={session?.access_token ?? null}
+          subtitle="Aplicá un porcentaje a los precios de tus productos."
+          itemLabelSingular="producto"
+          itemLabelPlural="productos"
+          groups={priceUpdateCategoryOptions}
+          groupLabel="Categorías"
+          getItemGroupKey={(product) => product.category ?? '__none__'}
+          onClose={() => setPriceUpdateOpen(false)}
+          onUpdated={handlePricesUpdated}
+        />
       ) : null}
 
       {message ? (
