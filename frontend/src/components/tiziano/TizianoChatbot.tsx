@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import '../../styles/tiziano.css';
 
 type TizianoChatbotProps = {
@@ -18,19 +19,15 @@ type Pantalla =
   | 'manicuria'
   | 'estetica'
   | 'pestanas'
-  | 'precios'
-  | 'promociones'
-  | 'contacto';
+  | 'precios';
 
 const menu: { pantalla: Pantalla; texto: string }[] = [
-  { pantalla: 'reservarTurno', texto: 'Reservar un turno' },
-  { pantalla: 'consultarTurnos', texto: 'Consultar mis turnos' },
-  { pantalla: 'reprogramarTurno', texto: 'Reprogramar un turno' },
-  { pantalla: 'cancelarTurno', texto: 'Cancelar un turno' },
+  { pantalla: 'reservarTurno', texto: 'Reservar turno' },
+  { pantalla: 'consultarTurnos', texto: 'Consultar turnos' },
+  { pantalla: 'reprogramarTurno', texto: 'Reprogramar turno' },
+  { pantalla: 'cancelarTurno', texto: 'Cancelar turno' },
   { pantalla: 'servicios', texto: 'Consultar servicios' },
   { pantalla: 'precios', texto: 'Consultar precios' },
-  { pantalla: 'promociones', texto: 'Ver promociones' },
-  { pantalla: 'contacto', texto: 'Hablar con una persona' },
 ];
 
 const areas: { pantalla: Pantalla; titulo: string; servicios: string[] }[] = [
@@ -158,12 +155,12 @@ const TizianoChatbot: React.FC<TizianoChatbotProps> = ({ onClose, onBack }) => {
         {pantalla === 'reservarTurno' && (
           <>
             <div className="tiziano-message">
-              <strong>Reservar un turno</strong>
-              Elegí el servicio, el profesional y el horario en la agenda online.
+              <strong>Reservar turno</strong>
+              Ingresá a la agenda para registrar una nueva reserva.
             </div>
-            <a href="/s/tiziano" className="tiziano-accion" onClick={onClose}>
-              Ir a la agenda online
-            </a>
+            <Link to="/agenda" className="tiziano-accion" onClick={onClose}>
+              Ir a la agenda
+            </Link>
             {volverAlMenu}
           </>
         )}
@@ -171,12 +168,12 @@ const TizianoChatbot: React.FC<TizianoChatbotProps> = ({ onClose, onBack }) => {
         {pantalla === 'consultarTurnos' && (
           <>
             <div className="tiziano-message">
-              <strong>Consultar mis turnos</strong>
-              Tus próximos turnos están en la agenda.
+              <strong>Consultar turnos</strong>
+              Ingresá a la agenda para ver los turnos programados.
             </div>
-            <a href="/agenda" className="tiziano-accion" onClick={onClose}>
+            <Link to="/agenda" className="tiziano-accion" onClick={onClose}>
               Ir a la agenda
-            </a>
+            </Link>
             {volverAlMenu}
           </>
         )}
@@ -184,12 +181,12 @@ const TizianoChatbot: React.FC<TizianoChatbotProps> = ({ onClose, onBack }) => {
         {pantalla === 'reprogramarTurno' && (
           <>
             <div className="tiziano-message">
-              <strong>Reprogramar un turno</strong>
-              Podés cambiar el horario desde la agenda.
+              <strong>Reprogramar turno</strong>
+              Ingresá a la agenda para cancelar el turno actual y dar de alta uno nuevo en el horario elegido.
             </div>
-            <a href="/agenda" className="tiziano-accion" onClick={onClose}>
+            <Link to="/agenda" className="tiziano-accion" onClick={onClose}>
               Ir a la agenda
-            </a>
+            </Link>
             {volverAlMenu}
           </>
         )}
@@ -197,12 +194,12 @@ const TizianoChatbot: React.FC<TizianoChatbotProps> = ({ onClose, onBack }) => {
         {pantalla === 'cancelarTurno' && (
           <>
             <div className="tiziano-message">
-              <strong>Cancelar un turno</strong>
+              <strong>Cancelar turno</strong>
               Podés cancelarlo desde la agenda.
             </div>
-            <a href="/agenda" className="tiziano-accion" onClick={onClose}>
+            <Link to="/agenda" className="tiziano-accion" onClick={onClose}>
               Ir a la agenda
-            </a>
+            </Link>
             {volverAlMenu}
           </>
         )}
@@ -215,40 +212,6 @@ const TizianoChatbot: React.FC<TizianoChatbotProps> = ({ onClose, onBack }) => {
             </div>
             <a href="/s/tiziano" className="tiziano-accion" onClick={onClose}>
               Ver precios
-            </a>
-            {volverAlMenu}
-          </>
-        )}
-
-        {pantalla === 'promociones' && (
-          <>
-            <div className="tiziano-message">
-              <strong>Promociones</strong>
-              <ul>
-                <li>15% de descuento en alisados los martes y miércoles.</li>
-                <li>Uñas con una amiga: la segunda tiene 50% off.</li>
-              </ul>
-            </div>
-            <a href="https://instagram.com/tiziano" target="_blank" rel="noreferrer" className="tiziano-accion">
-              Instagram
-            </a>
-            {volverAlMenu}
-          </>
-        )}
-
-        {pantalla === 'contacto' && (
-          <>
-            <div className="tiziano-message">
-              <strong>Hablar con una persona</strong>
-              Escribinos por WhatsApp.
-            </div>
-            <a
-              href="https://wa.me/5491112345678?text=Hola,%20quisiera%20hacer%20una%20consulta"
-              target="_blank"
-              rel="noreferrer"
-              className="tiziano-accion"
-            >
-              WhatsApp
             </a>
             {volverAlMenu}
           </>

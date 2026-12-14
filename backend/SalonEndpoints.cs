@@ -1463,8 +1463,14 @@ public static partial class SalonEndpoints
             insert into public.customers (salon_id, name, phone, email)
             values (@SalonId, @Name, @Phone, @Email)
             on conflict (salon_id, phone) do update
-            set name = case when @IsWalkIn then public.customers.name else excluded.name end,
-                email = coalesce(excluded.email, public.customers.email)
+            set name = case
+                  when @IsWalkIn then public.customers.name
+                  when nullif(trim(public.customers.name), '') is null
+                       or public.customers.name in ('Cliente', 'Cliente de paso')
+                    then excluded.name
+                  else public.customers.name
+                end,
+                email = coalesce(nullif(trim(public.customers.email), ''), excluded.email)
             returning id
             """,
             new { SalonId = salonId, IsWalkIn = isWalkIn, Name = name, Phone = phone, Email = email },

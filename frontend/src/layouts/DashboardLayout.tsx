@@ -119,6 +119,8 @@ export function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === 'true')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [chatbotHidden, setChatbotHidden] = useState(false)
+  const [chatbotStartOpen, setChatbotStartOpen] = useState(false)
   const [groupOverride, setGroupOverride] = useState(() => ({
     pathname: location.pathname,
     id: getActiveGroup(location.pathname, location.pathname.startsWith('/plataforma')),
@@ -325,6 +327,22 @@ export function DashboardLayout() {
           </div>
 
           <div className="barra-superior-acciones">
+            {chatbotHidden ? (
+              <button
+                type="button"
+                className="gestiva-restaurar-boton"
+                onClick={() => {
+                  setChatbotStartOpen(true)
+                  setChatbotHidden(false)
+                }}
+                aria-label="Ayuda"
+              >
+                <span className="gestiva-restaurar-signo" aria-hidden="true">?</span>
+                <span className="gestiva-restaurar-tooltip" role="tooltip">
+                  Ayuda
+                </span>
+              </button>
+            ) : null}
             <div className="usuario-menu" ref={userMenuRef}>
               <button
                 type="button"
@@ -379,7 +397,15 @@ export function DashboardLayout() {
           <Outlet />
         </main>
       </div>
-      <FloatingChatButton />
+      {!chatbotHidden ? (
+        <FloatingChatButton
+          initialOpen={chatbotStartOpen}
+          onHide={() => {
+            setChatbotStartOpen(false)
+            setChatbotHidden(true)
+          }}
+        />
+      ) : null}
     </div>
   )
 }
