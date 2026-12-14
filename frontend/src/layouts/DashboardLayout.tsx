@@ -18,6 +18,7 @@ import {
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { isSalonManager, useAuth } from '../auth/AuthProvider'
 import { Brand } from '../components/Brand'
+import FloatingChatButton from '../components/chatbot/FloatingChatButton'
 import { hasBookingModules, hasModule } from '../lib/modules'
 import { supabase } from '../lib/supabase'
 
@@ -378,6 +379,7 @@ export function DashboardLayout() {
           <Outlet />
         </main>
       </div>
+      <FloatingChatButton />
     </div>
   )
 }

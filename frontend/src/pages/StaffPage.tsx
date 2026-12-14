@@ -214,10 +214,10 @@ export function StaffPage() {
                 className={`datos-tabla-fila${person.active ? '' : ' datos-tabla-fila-inactivo'}`}
                 key={person.id}
               >
-                <strong>{person.displayName}</strong>
-                <span>{person.email ?? 'Sin usuario vinculado'}</span>
-                <span>{person.serviceNames || 'Sin servicios asignados'}</span>
-                <span>
+                <strong className="profesionales-nombre">{person.displayName}</strong>
+                <span className="profesionales-cuenta">{person.email ?? 'Sin usuario vinculado'}</span>
+                <span className="profesionales-servicios">{person.serviceNames || 'Sin servicios asignados'}</span>
+                <span className="profesionales-estado">
                   <span className={`estado ${person.active ? 'estado-confirmado' : 'estado-inactivo'}`}>
                     {person.active ? 'Activo' : 'Inactivo'}
                   </span>
@@ -232,6 +232,7 @@ export function StaffPage() {
                     onClick={() => openEdit(person)}
                   >
                     <Pencil size={15} strokeWidth={1.8} aria-hidden="true" />
+                    <span className="profesionales-accion-texto">Editar</span>
                   </button>
                   <button
                     type="button"
@@ -248,6 +249,9 @@ export function StaffPage() {
                     ) : (
                       <UserCheck size={15} strokeWidth={1.8} aria-hidden="true" />
                     )}
+                    <span className="profesionales-accion-texto">
+                      {person.active ? 'Desactivar' : 'Activar'}
+                    </span>
                   </button>
                 </span>
               </article>

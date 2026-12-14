@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
+import { ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { hasModule } from '../lib/modules'
@@ -88,6 +89,54 @@ function formatPrice(value: number) {
   return value.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })
 }
 
+type FilterSectionKey = 'categories' | 'brands' | 'price' | 'size' | 'stock'
+
+function FilterGroup({
+  id,
+  title,
+  open,
+  activeCount,
+  scrollable,
+  onToggle,
+  children,
+}: {
+  id: string
+  title: string
+  open: boolean
+  activeCount?: number
+  scrollable?: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  const contentId = `producto-filtro-${id}`
+
+  return (
+    <fieldset className="producto-barra-lateral-grupo producto-barra-lateral-acordeon">
+      <legend className="producto-barra-lateral-leyenda-sr">{title}</legend>
+      <button
+        type="button"
+        className="producto-barra-lateral-cabecera"
+        aria-expanded={open}
+        aria-controls={contentId}
+        onClick={onToggle}
+      >
+        <span className="producto-barra-lateral-titulo">
+          {title}
+          {activeCount ? <span className="producto-barra-lateral-contador">{activeCount}</span> : null}
+        </span>
+        <ChevronDown size={16} strokeWidth={2} className="producto-barra-lateral-flecha" aria-hidden="true" />
+      </button>
+      <div
+        id={contentId}
+        className={`producto-barra-lateral-cuerpo${scrollable ? ' es-desplazable personalizado-desplazamiento' : ''}`}
+        hidden={!open}
+      >
+        {children}
+      </div>
+    </fieldset>
+  )
+}
+
 export function ProductsPage() {
   const { session, me } = useAuth()
   const [products, setProducts] = useState<Product[]>([])
@@ -111,7 +160,22 @@ export function ProductsPage() {
   const [stockFilter, setStockFilter] = useState<StockFilter>('all')
   const [sortBy, setSortBy] = useState<SortBy>('relevance')
   const [sortOpen, setSortOpen] = useState(false)
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const [openSections, setOpenSections] = useState<Record<FilterSectionKey, boolean>>(() => {
+    const isDesktop = typeof window === 'undefined' || window.innerWidth > 800
+    return {
+      categories: isDesktop,
+      brands: isDesktop,
+      price: isDesktop,
+      size: isDesktop,
+      stock: isDesktop,
+    }
+  })
   const sortMenuRef = useRef<HTMLDivElement>(null)
+
+  function toggleFilterSection(section: FilterSectionKey) {
+    setOpenSections((current) => ({ ...current, [section]: !current[section] }))
+  }
 
   useEffect(() => {
     if (!sortOpen) return
@@ -508,7 +572,7 @@ export function ProductsPage() {
           <h1>Productos</h1>
           <p>Espacio para gestionar tu tienda</p>
         </div>
-        <div className="acciones-header-panel">
+        <div className="acciones-header-panel productos-header-acciones">
           {storePublicUrl && storeVisible ? (
             <a className="primary primary-solid primary-claro primary-compacta" href={storePublicUrl} target="_blank" rel="noreferrer">
               Ver tienda pública
@@ -524,7 +588,7 @@ export function ProductsPage() {
           </button>
           <button
             type="button"
-            className="primary primary-solid primary-compacta"
+            className="primary primary-solid primary-compacta productos-accion-principal"
             disabled={!session || loading}
             onClick={openCreate}
           >
@@ -550,10 +614,42 @@ export function ProductsPage() {
           <p className="vacio-situacion">Sin productos</p>
         ) : (
           <>
+          <div className="producto-filtros-movil-barra">
+            <button
+              type="button"
+              className={`secundario producto-filtros-movil-boton${mobileFiltersOpen ? ' esta-activo' : ''}`}
+              aria-expanded={mobileFiltersOpen}
+              aria-controls="productos-filtros-panel"
+              onClick={() => setMobileFiltersOpen((open) => !open)}
+            >
+              <SlidersHorizontal size={15} strokeWidth={1.8} aria-hidden="true" />
+              <span>{mobileFiltersOpen ? 'Ocultar filtros' : 'Filtros'}</span>
+              {activeChips.length > 0 ? (
+                <span className="producto-barra-lateral-contador">{activeChips.length}</span>
+              ) : null}
+              <ChevronDown size={15} strokeWidth={2} className="producto-barra-lateral-flecha" aria-hidden="true" />
+            </button>
+            {hasActiveFilters ? (
+              <button type="button" className="texto-boton producto-filtros-movil-limpiar" onClick={clearFilters}>
+                Limpiar filtros
+              </button>
+            ) : null}
+          </div>
+
           <div className="producto-administracion-estructura">
-          <aside className="producto-barra-lateral" aria-label="Filtros">
-            <fieldset className="producto-barra-lateral-grupo">
-              <legend>Categorías</legend>
+          <aside
+            id="productos-filtros-panel"
+            className={`producto-barra-lateral producto-barra-lateral-colapsable${mobileFiltersOpen ? ' esta-abierta' : ''}`}
+            aria-label="Filtros"
+          >
+            <FilterGroup
+              id="categorias"
+              title="Categorías"
+              open={openSections.categories}
+              activeCount={categoryFilter ? 1 : 0}
+              scrollable
+              onToggle={() => toggleFilterSection('categories')}
+            >
               <label className="producto-barra-lateral-opcion">
                 <input
                   type="radio"
@@ -585,10 +681,16 @@ export function ProductsPage() {
                   Sin categoría <small>{categoryCounts.get('__none__') ?? 0}</small>
                 </label>
               ) : null}
-            </fieldset>
+            </FilterGroup>
 
-            <fieldset className="producto-barra-lateral-grupo">
-              <legend>Marcas</legend>
+            <FilterGroup
+              id="marcas"
+              title="Marcas"
+              open={openSections.brands}
+              activeCount={brandFilter.length}
+              scrollable
+              onToggle={() => toggleFilterSection('brands')}
+            >
               {brands.length === 0 ? (
                 <small>Sin marcas registradas.</small>
               ) : null}
@@ -608,10 +710,15 @@ export function ProductsPage() {
                   Sin marca <small>{products.filter((product) => !product.brand).length}</small>
                 </label>
               ) : null}
-            </fieldset>
+            </FilterGroup>
 
-            <fieldset className="producto-barra-lateral-grupo">
-              <legend>Precio</legend>
+            <FilterGroup
+              id="precio"
+              title="Precio"
+              open={openSections.price}
+              activeCount={minPrice !== '' || maxPrice !== '' ? 1 : 0}
+              onToggle={() => toggleFilterSection('price')}
+            >
               {priceRanges.map((range) => (
                 <button
                   type="button"
@@ -643,10 +750,15 @@ export function ProductsPage() {
                   onChange={(event) => setMaxPrice(event.target.value)}
                 />
               </div>
-            </fieldset>
+            </FilterGroup>
 
-            <fieldset className="producto-barra-lateral-grupo">
-              <legend>Tamaño</legend>
+            <FilterGroup
+              id="tamano"
+              title="Tamaño"
+              open={openSections.size}
+              activeCount={minSize !== '' || maxSize !== '' ? 1 : 0}
+              onToggle={() => toggleFilterSection('size')}
+            >
               {sizeRanges.map((range) => (
                 <button
                   type="button"
@@ -678,10 +790,15 @@ export function ProductsPage() {
                   onChange={(event) => setMaxSize(event.target.value)}
                 />
               </div>
-            </fieldset>
+            </FilterGroup>
 
-            <fieldset className="producto-barra-lateral-grupo">
-              <legend>Stock</legend>
+            <FilterGroup
+              id="stock"
+              title="Stock"
+              open={openSections.stock}
+              activeCount={stockFilter !== 'all' ? 1 : 0}
+              onToggle={() => toggleFilterSection('stock')}
+            >
               {stockOptions.map((option) => (
                 <label className="producto-barra-lateral-opcion" key={option.value}>
                   <input
@@ -693,7 +810,7 @@ export function ProductsPage() {
                   {option.label} <small>{stockCounts[option.value]}</small>
                 </label>
               ))}
-            </fieldset>
+            </FilterGroup>
 
             {hasActiveFilters ? (
               <button type="button" className="secundario" onClick={clearFilters}>

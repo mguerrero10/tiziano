@@ -96,10 +96,13 @@ export function CustomersPage() {
                 key={customer.id}
                 onClick={() => setSelectedCustomer(customer)}
               >
-                <strong>{customer.name}</strong>
-                <span>{customer.phone || 'Sin teléfono'}<small>{customer.email}</small></span>
-                <span>{customer.appointmentCount}</span>
-                <span>
+                <strong className="clientes-nombre">{customer.name}</strong>
+                <span className="clientes-contacto">
+                  {customer.phone || 'Sin teléfono'}
+                  {customer.email ? <small>{customer.email}</small> : null}
+                </span>
+                <span className="clientes-turnos">{customer.appointmentCount}</span>
+                <span className="clientes-ultima-visita">
                   {customer.lastAppointmentAt
                     ? new Date(customer.lastAppointmentAt).toLocaleDateString('es-AR')
                     : '—'}
@@ -116,6 +119,7 @@ export function CustomersPage() {
                     }}
                   >
                     <History size={16} strokeWidth={1.8} aria-hidden="true" />
+                    <span className="clientes-historial-texto">Historial</span>
                   </button>
                 </span>
               </article>

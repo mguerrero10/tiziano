@@ -193,7 +193,7 @@ function ColumnChart({
 
   return (
     <div
-      className={scrollable ? 'indicador-columnas es-desplazable personalizado-desplazamiento' : 'indicador-columnas'}
+      className={scrollable ? 'indicador-columnas es-desplazable personalizado-desplazamiento' : 'indicador-columnas personalizado-desplazamiento'}
       role="list"
     >
       {points.map((point) => (

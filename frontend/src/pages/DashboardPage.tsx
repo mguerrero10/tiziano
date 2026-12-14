@@ -145,21 +145,26 @@ export function DashboardPage() {
           <section className="tarjeta-panel">
             <div className="tarjeta-panel-header">
               <div>
-                <h2>Turnos del período</h2>
+                <h2 id="dashboard-turnos-titulo">Turnos del período</h2>
               </div>
             </div>
 
             {data.appointments.length ? (
-              <div className="dashboard-turnos-envoltura personalizado-desplazamiento">
+              <div
+                className="dashboard-turnos-envoltura personalizado-desplazamiento"
+                tabIndex={0}
+                role="region"
+                aria-labelledby="dashboard-turnos-titulo"
+              >
                 <table className="dashboard-turnos-tabla">
                   <thead>
                     <tr>
-                      <th>Reserva</th>
-                      <th>Cliente</th>
-                      <th>Profesional</th>
-                      <th>Método de pago</th>
-                      <th>Estado de pago</th>
-                      <th>Estado de turno</th>
+                      <th scope="col">Reserva</th>
+                      <th scope="col">Cliente</th>
+                      <th scope="col">Profesional</th>
+                      <th scope="col">Método de pago</th>
+                      <th scope="col">Estado de pago</th>
+                      <th scope="col">Estado de turno</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -173,9 +178,9 @@ export function DashboardPage() {
                           <span>{appointment.serviceName}</span>
                         </td>
                         <td className="dashboard-turnos-profesional">{appointment.staffName}</td>
-                        <td><AppointmentMethodBadge paymentMethod={appointment.paymentMethod} /></td>
-                        <td><AppointmentPaymentBadge paymentStatus={appointment.paymentStatus} /></td>
-                        <td><AppointmentStatusBadge status={appointment.status} /></td>
+                        <td className="dashboard-turnos-badge"><AppointmentMethodBadge paymentMethod={appointment.paymentMethod} /></td>
+                        <td className="dashboard-turnos-badge"><AppointmentPaymentBadge paymentStatus={appointment.paymentStatus} /></td>
+                        <td className="dashboard-turnos-badge"><AppointmentStatusBadge status={appointment.status} /></td>
                       </tr>
                     ))}
                   </tbody>

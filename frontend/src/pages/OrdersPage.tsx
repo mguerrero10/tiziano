@@ -322,7 +322,11 @@ export function OrdersPage() {
                   order.status === "awaiting_stock" ? (
                     <button
                       type="button"
-                      className="secundario"
+                      className={
+                        order.deliveredAt
+                          ? "secundario"
+                          : "primary pedido-accion-entregar"
+                      }
                       disabled={busy || loading}
                       onClick={() =>
                         void updateOrder(
@@ -341,7 +345,7 @@ export function OrdersPage() {
                   order.paymentMethod === "salon" ? (
                     <button
                       type="button"
-                      className="secundario"
+                      className="secundario pedido-accion-cancelar"
                       disabled={busy || loading}
                       onClick={() =>
                         setConfirmation({ order, action: "cancel" })

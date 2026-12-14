@@ -22,7 +22,6 @@ import { ServicesPage } from './pages/ServicesPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { StaffPage } from './pages/StaffPage'
 import { PaymentsPage } from './pages/PaymentsPage'
-import FloatingChatButton from './components/chatbot/FloatingChatButton'
 
 const FINANCE_MODULES = [...BOOKING_MODULES, 'products']
 
@@ -30,7 +29,6 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <FloatingChatButton />
         <Routes>
           <Route
             path="/login"
