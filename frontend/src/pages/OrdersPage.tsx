@@ -317,6 +317,19 @@ export function OrdersPage() {
                     >
                       Registrar cobro
                     </button>
+                  ) : order.paymentMethod === "salon" &&
+                    order.paymentStatus === "paid" ? (
+                    <button
+                      type="button"
+                      className="secundario"
+                      disabled={busy || loading}
+                      onClick={() => {
+                        setError(null);
+                        setConfirmation({ order, action: "unpay" });
+                      }}
+                    >
+                      Desregistrar cobro
+                    </button>
                   ) : null}
                   {order.status === "confirmed" ||
                   order.status === "awaiting_stock" ? (
@@ -371,12 +384,16 @@ export function OrdersPage() {
             <h2 id="order-confirm-title">
               {confirmation.action === "pay"
                 ? "Confirmar cobro"
-                : "Cancelar reserva"}
+                : confirmation.action === "unpay"
+                  ? "Desregistrar cobro"
+                  : "Cancelar reserva"}
             </h2>
             <p>
               {confirmation.action === "pay"
                 ? `Confirmá que recibiste ${money.format(confirmation.order.amount)} de ${confirmation.order.customerName}.`
-                : "Se liberará el stock reservado. Esta acción no se puede deshacer."}
+                : confirmation.action === "unpay"
+                  ? `El pedido de ${confirmation.order.customerName} (${money.format(confirmation.order.amount)}) volverá a figurar como sin pagar.`
+                  : "Se liberará el stock reservado. Esta acción no se puede deshacer."}
             </p>
             {confirmation.action === "pay" ? (
               <label className="pedido-pago-metodo">

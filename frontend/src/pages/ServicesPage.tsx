@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { apiGet, apiPatch, apiPost } from '../lib/api'
 import { BOOKING_MODULES, MODULE_LABELS } from '../lib/modules'
-import { PriceUpdateDialog } from '../components/PriceUpdateDialog'
+import { PriceUpdateDialog, type PriceUpdateGroup } from '../components/PriceUpdateDialog'
 
 type Service = {
   id: string
@@ -239,6 +239,22 @@ export function ServicesPage() {
   const visibleServices = activeModule === 'all'
     ? services
     : services.filter((service) => service.moduleKey === activeModule)
+
+  const priceUpdateCategoryOptions = useMemo<PriceUpdateGroup[]>(() => {
+    const counts = new Map<string, number>()
+    for (const service of services) {
+      counts.set(service.moduleKey, (counts.get(service.moduleKey) ?? 0) + 1)
+    }
+    const orderedKeys = [
+      ...BOOKING_MODULES.filter((key) => counts.has(key)),
+      ...[...counts.keys()].filter((key) => !BOOKING_MODULES.includes(key as (typeof BOOKING_MODULES)[number])),
+    ]
+    return orderedKeys.map((key) => ({
+      key,
+      label: MODULE_LABELS[key] ?? key,
+      count: counts.get(key) ?? 0,
+    }))
+  }, [services])
 
   return (
     <div className="panel">
@@ -553,13 +569,22 @@ export function ServicesPage() {
           items={services}
           endpoint="/api/services"
           accessToken={session?.access_token ?? null}
-          subtitle="Aplicá un porcentaje a todos los servicios del catálogo."
+          subtitle="Aplicá un porcentaje a los precios de tus servicios."
           itemLabelSingular="servicio"
           itemLabelPlural="servicios"
+          groups={priceUpdateCategoryOptions}
+          groupLabel="Categorías"
+          getItemGroupKey={(service) => service.moduleKey}
           onClose={() => setPriceUpdateOpen(false)}
           onUpdated={(updatedServices) => {
-            setServices(updatedServices)
+            const byId = new Map(updatedServices.map((service) => [service.id, service]))
+            setServices((current) => current.map((service) => byId.get(service.id) ?? service))
             setEditingPriceId(null)
+            setMessage(
+              updatedServices.length === 1
+                ? 'Se actualizó el precio de 1 servicio.'
+                : `Se actualizaron los precios de ${updatedServices.length} servicios.`,
+            )
           }}
         />
       ) : null}

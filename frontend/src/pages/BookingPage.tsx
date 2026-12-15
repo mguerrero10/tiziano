@@ -1394,10 +1394,6 @@ export function BookingPage() {
               </div>
             ) : null}
       </section>
-
-      <footer className="reserva-footer">
-        <span>Reservas gestionadas con Turno Salón</span>
-      </footer>
     </main>
   )
 }

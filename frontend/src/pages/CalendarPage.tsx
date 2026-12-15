@@ -3,7 +3,7 @@ import { ChevronRight, History, Plus, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { AppointmentBadgeLegend, AppointmentBadges } from '../components/AppointmentBadges'
 import { CustomerHistoryDialog } from '../components/CustomerHistoryDialog'
-import { apiGet, apiPatch, apiPost } from '../lib/api'
+import { apiDelete, apiGet, apiPatch, apiPost } from '../lib/api'
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 
@@ -144,6 +144,7 @@ export function CalendarPage() {
   const [error, setError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [paymentTarget, setPaymentTarget] = useState<Appointment | null>(null)
+  const [unpayTarget, setUnpayTarget] = useState<Appointment | null>(null)
   const [paymentChannel, setPaymentChannel] = useState<PaymentChannel>('cash')
   const [savingPayment, setSavingPayment] = useState(false)
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null)
@@ -238,6 +239,23 @@ export function CalendarPage() {
       setError(reason instanceof Error && reason.message
         ? reason.message
         : 'No se pudo registrar el cobro del turno.')
+    } finally {
+      setSavingPayment(false)
+    }
+  }
+
+  async function unrecordAppointmentPayment() {
+    if (!session || !unpayTarget || savingPayment) return
+    setSavingPayment(true)
+    setError(null)
+    try {
+      await apiDelete(`/api/appointments/${unpayTarget.id}/payment`, session.access_token)
+      setUnpayTarget(null)
+      setRefreshKey((value) => value + 1)
+    } catch (reason) {
+      setError(reason instanceof Error && reason.message
+        ? reason.message
+        : 'No se pudo desregistrar el cobro del turno.')
     } finally {
       setSavingPayment(false)
     }
@@ -436,7 +454,12 @@ export function CalendarPage() {
     }
 
     if (customerMode === 'existing' && !selectedCustomerId) {
-      setCreateError('Seleccioná un cliente de la lista o cambiá a cliente nuevo / de paso.')
+      setCreateError('Seleccioná un cliente de la lista o cambiá a cliente nuevo.')
+      return
+    }
+
+    if (customerMode === 'new' && !customerName.trim()) {
+      setCreateError('Ingresá el nombre del cliente.')
       return
     }
 
@@ -606,6 +629,8 @@ export function CalendarPage() {
                   const canRecordPayment = (appointment.paymentStatus === 'unpaid'
                     || appointment.paymentStatus === 'pending')
                     && appointment.status !== 'cancelled'
+                  const canUnrecordPayment = appointment.paymentStatus === 'paid'
+                    && appointment.paymentMethod === 'salon'
                   const canCancel = appointment.status === 'pending' || appointment.status === 'confirmed'
                   return (
                     <article
@@ -632,7 +657,7 @@ export function CalendarPage() {
                             paymentStatus={appointment.paymentStatus}
                           />
                         </div>
-                        {appointment.customerId || canRecordPayment || canCancel ? (
+                        {appointment.customerId || canRecordPayment || canUnrecordPayment || canCancel ? (
                           <div className="agenda-elemento-acciones">
                             {appointment.customerId ? (
                               <button
@@ -661,6 +686,19 @@ export function CalendarPage() {
                                 }}
                               >
                                 Registrar cobro
+                              </button>
+                            ) : null}
+                            {canUnrecordPayment ? (
+                              <button
+                                type="button"
+                                className="agenda-elemento-desregistrar-pago-accion"
+                                disabled={savingPayment || cancelling}
+                                onClick={() => {
+                                  setError(null)
+                                  setUnpayTarget(appointment)
+                                }}
+                              >
+                                Desregistrar cobro
                               </button>
                             ) : null}
                             {canCancel ? (
@@ -812,7 +850,7 @@ export function CalendarPage() {
               disabled={savingCreate}
               onClick={() => setCustomerMode('new')}
             >
-              Cliente nuevo / de paso
+              Cliente nuevo
             </button>
             <button
               type="button"
@@ -863,10 +901,11 @@ export function CalendarPage() {
             <>
               <div className="nuevo-turno-grid">
                 <label>
-                  Nombre (opcional)
+                  Nombre
                   <input
                     type="text"
-                    placeholder="Cliente de paso"
+                    required
+                    placeholder="Ej. María Gómez"
                     value={customerName}
                     disabled={savingCreate}
                     onChange={(event) => setCustomerName(event.target.value)}
@@ -893,9 +932,6 @@ export function CalendarPage() {
                   onChange={(event) => setCustomerEmail(event.target.value)}
                 />
               </label>
-              <p className="nuevo-turno-ayuda">
-                Si dejás nombre y teléfono vacíos, se registra automáticamente como “Cliente de paso”.
-              </p>
             </>
           )}
 
@@ -1058,6 +1094,32 @@ export function CalendarPage() {
               </button>
               <button type="button" className="secundario" disabled={savingPayment}
                 onClick={() => setPaymentTarget(null)}>Cancelar</button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+      {unpayTarget ? (
+        <div className="modal-fondo" role="presentation">
+          <section
+            className="modal-tarjeta modal-tarjeta-form"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="appointment-unpay-title"
+          >
+            <h2 id="appointment-unpay-title">Desregistrar cobro del turno</h2>
+            <p>{unpayTarget.customerName} · {unpayTarget.serviceName}</p>
+            <p>{unpayTarget.staffName} · {timeFormatter.format(new Date(unpayTarget.startsAt))}</p>
+            <p>
+              El turno volverá a figurar como sin pagar y podrás registrar el cobro nuevamente si corresponde.
+            </p>
+            {error ? <p className="error" role="alert">{error}</p> : null}
+            <div className="modal-form-acciones">
+              <button type="button" className="primary primary-peligro" disabled={savingPayment}
+                onClick={() => void unrecordAppointmentPayment()}>
+                {savingPayment ? 'Guardando…' : 'Confirmar desregistro'}
+              </button>
+              <button type="button" className="secundario" disabled={savingPayment}
+                onClick={() => setUnpayTarget(null)}>Cancelar</button>
             </div>
           </section>
         </div>

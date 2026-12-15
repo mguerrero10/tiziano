@@ -25,6 +25,7 @@ public static partial class SalonEndpoints
         app.MapGet("/api/appointments", GetAppointments).RequireAuthorization();
         app.MapPost("/api/appointments", CreateSalonAppointment).RequireAuthorization();
         app.MapPatch("/api/appointments/{id:guid}/payment", RecordAppointmentPayment).RequireAuthorization();
+        app.MapDelete("/api/appointments/{id:guid}/payment", UnrecordAppointmentPayment).RequireAuthorization();
         app.MapPatch("/api/appointments/{id:guid}/notes", UpdateAppointmentNotes).RequireAuthorization();
         app.MapPatch("/api/appointments/{id:guid}/cancel", CancelAppointment).RequireAuthorization();
         app.MapGet("/api/finance/transactions", GetFinanceTransactions).RequireAuthorization();
@@ -1345,6 +1346,12 @@ public static partial class SalonEndpoints
         CancellationToken cancellationToken)
     {
         var salonId = (await GetSalonId(user, db, cancellationToken))!.Value;
+        if ((request.CustomerId is null || request.CustomerId == Guid.Empty)
+            && string.IsNullOrWhiteSpace(request.CustomerName))
+        {
+            return Results.BadRequest(new { message = "Ingresá el nombre del cliente." });
+        }
+
         var channel = request.MarkAsPaid ? request.PaymentChannel?.Trim().ToLowerInvariant() : null;
         var email = NullIfEmpty(request.CustomerEmail);
 

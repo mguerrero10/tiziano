@@ -229,7 +229,7 @@ public sealed class ProductOrderService(
 
     public async Task UpdateAsync(Guid salonId, Guid id, UpdateProductOrderRequest request, CancellationToken ct)
     {
-        if (request.Action is not ("pay" or "deliver" or "undeliver" or "cancel"))
+        if (request.Action is not ("pay" or "unpay" or "deliver" or "undeliver" or "cancel"))
             throw new StoreOrderException(400, "Acción de pedido inválida.");
         await using var connection = (NpgsqlConnection)db.Create();
         await connection.OpenAsync(ct);
@@ -249,6 +249,10 @@ public sealed class ProductOrderService(
             throw new StoreOrderException(409, "Los pagos de Mercado Pago se acreditan automáticamente.");
         if (request.Action == "pay" && request.PaymentChannel is not ("cash" or "transfer" or "debit" or "credit"))
             throw new StoreOrderException(400, "Elegí efectivo, transferencia, débito o crédito para registrar el cobro.");
+        if (request.Action == "unpay" && order.PaymentMethod != "salon")
+            throw new StoreOrderException(409, "No se puede desregistrar un pago acreditado por Mercado Pago.");
+        if (request.Action == "unpay" && order.PaymentStatus != "paid")
+            throw new StoreOrderException(409, "Este pedido no figura como pagado.");
         if (request.Action == "cancel" && (order.PaymentMethod != "salon"
             || order.PaymentStatus == "paid" || order.DeliveredAt is not null))
             throw new StoreOrderException(409, "No se puede cancelar un pedido pagado o entregado. Gestioná primero la devolución.");
@@ -261,6 +265,11 @@ public sealed class ProductOrderService(
                 update public.product_orders
                 set payment_status = 'paid', payment_channel = @PaymentChannel,
                     paid_at = coalesce(paid_at, now())
+                where id = @Id
+                """,
+            "unpay" => """
+                update public.product_orders
+                set payment_status = 'unpaid', payment_channel = null, paid_at = null
                 where id = @Id
                 """,
             "deliver" => "update public.product_orders set status = 'confirmed', delivered_at = coalesce(delivered_at, now()) where id = @Id",

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
-import { apiGet, apiPatch } from '../lib/api'
+import { apiDelete, apiGet, apiPatch } from '../lib/api'
 
 type PaymentChannel = 'cash' | 'transfer' | 'debit' | 'credit'
 type FinanceTransaction = {
@@ -79,6 +79,7 @@ export function PaymentsPage() {
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
   const [paymentTarget, setPaymentTarget] = useState<FinanceTransaction | null>(null)
+  const [unpayTarget, setUnpayTarget] = useState<FinanceTransaction | null>(null)
   const [paymentChannel, setPaymentChannel] = useState<PaymentChannel>('cash')
 
   useEffect(() => {
@@ -173,6 +174,31 @@ export function PaymentsPage() {
     }
   }
 
+  async function unmarkAsPaid() {
+    if (!token || !unpayTarget || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      if (unpayTarget.source === 'appointment') {
+        await apiDelete(`/api/appointments/${unpayTarget.id}/payment`, token)
+      } else {
+        await apiPatch(
+          `/api/product-orders/${unpayTarget.id}`,
+          token,
+          { action: 'unpay' },
+        )
+      }
+      setUnpayTarget(null)
+      reload()
+    } catch (reason) {
+      setError(reason instanceof Error && reason.message
+        ? reason.message
+        : 'No se pudo desregistrar el cobro.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const hasInvalidDates = Boolean(from && to && from > to)
 
   return (
@@ -233,9 +259,6 @@ export function PaymentsPage() {
               <option value="all">Todos</option>
               <option value="paid">Pagados</option>
               <option value="unpaid">Sin pagar</option>
-              <option value="pending">Pago pendiente</option>
-              <option value="failed">Pago fallido</option>
-              <option value="refunded">Reembolsados</option>
             </select>
           </label>
           <label>
@@ -315,6 +338,20 @@ export function PaymentsPage() {
                         >
                           Registrar cobro
                         </button>
+                      ) : item.paymentStatus === 'paid'
+                        && item.paymentChannel !== 'mercadopago'
+                        && !(item.source === 'product' && item.recordStatus === 'cancelled') ? (
+                        <button
+                          type="button"
+                          className="finanzas-tabla-accion finanzas-tabla-accion-desregistrar"
+                          disabled={busy}
+                          onClick={() => {
+                            setError(null)
+                            setUnpayTarget(item)
+                          }}
+                        >
+                          Desregistrar cobro
+                        </button>
                       ) : null}
                     </td>
                   </tr>
@@ -344,6 +381,28 @@ export function PaymentsPage() {
                 {busy ? 'Guardando…' : 'Confirmar cobro'}
               </button>
               <button type="button" className="secundario" disabled={busy} onClick={() => setPaymentTarget(null)}>
+                Cancelar
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {unpayTarget ? (
+        <div className="modal-fondo" role="presentation">
+          <section className="modal-tarjeta modal-tarjeta-form finanzas-pago-modal" role="dialog" aria-modal="true" aria-labelledby="finance-unpay-title">
+            <h2 id="finance-unpay-title">Desregistrar cobro</h2>
+            <p>{unpayTarget.customerName} · {unpayTarget.description}</p>
+            <strong>{money.format(unpayTarget.amount)}</strong>
+            <p>
+              Al confirmar, el {unpayTarget.source === 'appointment' ? 'turno' : 'pedido'} volverá a figurar como sin pagar y podrás registrar el cobro nuevamente si corresponde.
+            </p>
+            {error ? <p className="error" role="alert">{error}</p> : null}
+            <div className="modal-form-acciones">
+              <button type="button" className="primary primary-peligro" disabled={busy} onClick={() => void unmarkAsPaid()}>
+                {busy ? 'Guardando…' : 'Confirmar desregistro'}
+              </button>
+              <button type="button" className="secundario" disabled={busy} onClick={() => setUnpayTarget(null)}>
                 Cancelar
               </button>
             </div>

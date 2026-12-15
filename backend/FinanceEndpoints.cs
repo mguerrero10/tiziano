@@ -37,7 +37,12 @@ public static partial class SalonEndpoints
             """, new { SalonId = salonId }, cancellationToken: cancellationToken));
         if (!enabled) return TypedResults.Forbid();
 
-        var end = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var timezone = await connection.ExecuteScalarAsync<string>(new CommandDefinition(
+            "select timezone from public.salons where id = @SalonId",
+            new { SalonId = salonId }, cancellationToken: cancellationToken));
+        var zone = ResolveTimeZone(string.IsNullOrWhiteSpace(timezone) ? "America/Argentina/Buenos_Aires" : timezone);
+        var salonToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
+        var end = to ?? salonToday;
         var start = from ?? end.AddDays(-30);
         if (start > end || end.DayNumber - start.DayNumber > 366)
             return TypedResults.BadRequest(new { message = "El rango de fechas debe ser válido y no superar un año." });
@@ -48,8 +53,10 @@ public static partial class SalonEndpoints
         if (channel is not (null or "all" or "salon" or "cash" or "transfer" or "debit" or "credit" or "mercadopago" or "unknown"))
             return TypedResults.BadRequest(new { message = "El medio de pago seleccionado no es válido." });
 
+        var fromUtc = ToUtc(start, TimeOnly.MinValue, zone);
+        var toExclusiveUtc = ToUtc(end.AddDays(1), TimeOnly.MinValue, zone);
         var transactions = await finance.ListAsync(
-            salonId.Value, start, end, source ?? "all", status ?? "all", channel ?? "all", cancellationToken);
+            salonId.Value, fromUtc, toExclusiveUtc, source ?? "all", status ?? "all", channel ?? "all", cancellationToken);
         return TypedResults.Ok(transactions);
     }
 
@@ -103,27 +110,70 @@ public static partial class SalonEndpoints
         });
     }
 
+    private static async Task<IResult> UnrecordAppointmentPayment(
+        Guid id,
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken)
+    {
+        var salonId = await GetSalonId(user, db, cancellationToken);
+        if (salonId is null) return TypedResults.NotFound();
+
+        await using var connection = (NpgsqlConnection)db.Create();
+        var updated = await connection.ExecuteAsync(new CommandDefinition(
+            """
+            update public.appointments
+            set payment_status = 'unpaid',
+                payment_channel = null,
+                paid_at = null
+            where id = @Id and salon_id = @SalonId
+              and payment_method = 'salon'
+              and coalesce(payment_channel, '') <> 'mercadopago'
+              and payment_status = 'paid'
+            """,
+            new { Id = id, SalonId = salonId },
+            cancellationToken: cancellationToken));
+        if (updated == 1) return TypedResults.Ok(new { id });
+
+        var state = await connection.QuerySingleOrDefaultAsync<AppointmentPayState>(new CommandDefinition(
+            """
+            select a.payment_method as "PaymentMethod", a.payment_status as "PaymentStatus", a.status as "Status"
+            from public.appointments a where a.id = @Id and a.salon_id = @SalonId
+            """, new { Id = id, SalonId = salonId }, cancellationToken: cancellationToken));
+        if (state is null) return TypedResults.NotFound();
+        loggerFactory.CreateLogger("Finance").LogWarning(
+            "No se pudo desregistrar el pago del turno {AppointmentId}: method={Method}, payment={Payment}, status={Status}",
+            id, state.PaymentMethod, state.PaymentStatus, state.Status);
+        return TypedResults.Conflict(new
+        {
+            message = state.PaymentMethod != "salon"
+                ? "No se puede desregistrar un pago acreditado por Mercado Pago."
+                : "Este turno no figura como pagado.",
+        });
+    }
+
     private sealed record AppointmentPayState(string PaymentMethod, string PaymentStatus, string Status);
 }
 
 public interface IFinanceService
 {
     Task<IReadOnlyList<FinanceTransactionResponse>> ListAsync(
-        Guid salonId, DateOnly from, DateOnly to, string source, string status, string channel,
+        Guid salonId, DateTime fromUtc, DateTime toExclusiveUtc, string source, string status, string channel,
         CancellationToken cancellationToken);
 }
 
 public sealed class FinanceService(IDbConnectionFactory db) : IFinanceService
 {
     public async Task<IReadOnlyList<FinanceTransactionResponse>> ListAsync(
-        Guid salonId, DateOnly from, DateOnly to, string source, string status, string channel,
+        Guid salonId, DateTime fromUtc, DateTime toExclusiveUtc, string source, string status, string channel,
         CancellationToken cancellationToken)
     {
         await using var connection = (NpgsqlConnection)db.Create();
         var transactions = await connection.QueryAsync<FinanceTransactionRow>(new CommandDefinition(
             """
             select a.id as "Id", 'appointment' as "Source",
-                   coalesce(a.paid_at, a.starts_at) as "OccurredAt",
+                   a.starts_at as "OccurredAt",
                    c.name as "CustomerName", sv.name as "Description",
                    st.display_name as "ProfessionalName", a.payment_amount as "Amount",
                    coalesce(a.payment_channel,
@@ -134,8 +184,8 @@ public sealed class FinanceService(IDbConnectionFactory db) : IFinanceService
             join public.services sv on sv.id = a.service_id
             join public.staff st on st.id = a.staff_id
             where a.salon_id = @SalonId
-              and coalesce(a.paid_at, a.starts_at) >= @From
-              and coalesce(a.paid_at, a.starts_at) < @ToExclusive
+              and a.starts_at >= @From
+              and a.starts_at < @ToExclusive
               and (@Source = 'all' or @Source = 'appointment')
               and (@Status = 'all' or a.payment_status = @Status)
               and (
@@ -150,7 +200,7 @@ public sealed class FinanceService(IDbConnectionFactory db) : IFinanceService
             union all
 
             select o.id as "Id", 'product' as "Source",
-                   coalesce(o.paid_at, o.created_at) as "OccurredAt",
+                   o.created_at as "OccurredAt",
                    o.customer_name as "CustomerName",
                    coalesce(items."Description", 'Pedido de tienda') as "Description",
                    null::text as "ProfessionalName",
@@ -167,8 +217,8 @@ public sealed class FinanceService(IDbConnectionFactory db) : IFinanceService
               where i.order_id = o.id
             ) items on true
             where o.salon_id = @SalonId
-              and coalesce(o.paid_at, o.created_at) >= @From
-              and coalesce(o.paid_at, o.created_at) < @ToExclusive
+              and o.created_at >= @From
+              and o.created_at < @ToExclusive
               and (@Source = 'all' or @Source = 'product')
               and (@Status = 'all' or o.payment_status = @Status)
               and (
@@ -185,8 +235,8 @@ public sealed class FinanceService(IDbConnectionFactory db) : IFinanceService
             new
             {
                 SalonId = salonId,
-                From = from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
-                ToExclusive = to.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+                From = fromUtc,
+                ToExclusive = toExclusiveUtc,
                 Source = source,
                 Status = status,
                 Channel = channel,

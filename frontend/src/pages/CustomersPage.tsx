@@ -118,7 +118,7 @@ export function CustomersPage() {
                       setSelectedCustomer(customer)
                     }}
                   >
-                    <History size={16} strokeWidth={1.8} aria-hidden="true" />
+                    <History size={14} strokeWidth={2} aria-hidden="true" />
                     <span className="clientes-historial-texto">Historial</span>
                   </button>
                 </span>
