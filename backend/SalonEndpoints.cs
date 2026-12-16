@@ -19,6 +19,7 @@ public static partial class SalonEndpoints
         app.MapPatch("/api/services/{id:guid}", UpdateService).RequireAuthorization();
         app.MapGet("/api/customers", GetCustomers).RequireAuthorization();
         app.MapGet("/api/customers/{id:guid}/history", GetCustomerHistory).RequireAuthorization();
+        app.MapPatch("/api/customers/{id:guid}", UpdateCustomer).RequireAuthorization();
         app.MapGet("/api/staff", GetStaff).RequireAuthorization();
         app.MapPost("/api/staff", CreateStaff).RequireAuthorization();
         app.MapPatch("/api/staff/{id:guid}", UpdateStaff).RequireAuthorization();
@@ -985,6 +986,66 @@ public static partial class SalonEndpoints
         if (customer is null) return Results.NotFound();
         var appointments = await multi.ReadAsync<CustomerHistoryAppointment>();
         return Results.Ok(new { customer, appointments });
+    }
+
+    private static async Task<IResult> UpdateCustomer(
+        Guid id,
+        UpdateCustomerRequest request,
+        ClaimsPrincipal user,
+        IDbConnectionFactory db,
+        CancellationToken cancellationToken)
+    {
+        var salonId = await GetSalonId(user, db, cancellationToken);
+        if (salonId is null)
+        {
+            return Results.NotFound(new { message = "No se encontró una peluquería para este usuario." });
+        }
+
+        var name = request.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return Results.BadRequest(new { message = "Ingresá el nombre y apellido del cliente." });
+        }
+
+        if (name.Length > 120)
+        {
+            return Results.BadRequest(new { message = "El nombre no puede superar los 120 caracteres." });
+        }
+
+        var phone = NullIfEmpty(request.Phone);
+        var email = NullIfEmpty(request.Email);
+        if (email is not null && !email.Contains('@'))
+        {
+            return Results.BadRequest(new { message = "Ingresá un email válido." });
+        }
+
+        await using var connection = (NpgsqlConnection)db.Create();
+        try
+        {
+            var updated = await connection.QuerySingleOrDefaultAsync<CustomerProfile>(
+                new CommandDefinition(
+                    """
+                    update public.customers
+                    set name = @Name,
+                        phone = coalesce(@Phone, phone),
+                        email = @Email
+                    where id = @Id and salon_id = @SalonId
+                    returning id as "Id", name as "Name", phone as "Phone", email as "Email"
+                    """,
+                    new { Id = id, SalonId = salonId, Name = name, Phone = phone, Email = email },
+                    cancellationToken: cancellationToken));
+
+            if (updated is null)
+            {
+                return Results.NotFound(new { message = "Cliente no encontrado." });
+            }
+
+            return Results.Ok(updated);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            return Results.Conflict(new { message = "Ya existe otro cliente registrado con ese teléfono." });
+        }
     }
 
     private static async Task<IResult> GetStaff(
@@ -3386,6 +3447,8 @@ public sealed record CreateServiceRequest(
     Guid[]? StaffIds = null);
 
 public sealed record UpdateServiceRequest(bool? Active, decimal? Price);
+
+public sealed record UpdateCustomerRequest(string? Name, string? Phone, string? Email);
 
 public sealed record UpdateAppointmentNotesRequest(string? Notes);
 

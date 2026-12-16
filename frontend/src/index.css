@@ -5948,7 +5948,7 @@ a.primary.primary-claro:hover {
 /* Historial de clientes */
 .clientes-tabla .datos-tabla-cabecera,
 .clientes-tabla .datos-tabla-fila {
-  grid-template-columns: minmax(150px, 1.4fr) minmax(170px, 1.4fr) 80px 120px 116px;
+  grid-template-columns: minmax(150px, 1.4fr) minmax(170px, 1.4fr) 80px 120px 196px;
 }
 
 .clientes-tabla .datos-tabla-cabecera > span:last-child {
@@ -5968,6 +5968,7 @@ a.primary.primary-claro:hover {
   display: flex;
   justify-content: center;
   align-items: center;
+  gap: 6px;
 }
 
 .clientes-historial-boton {

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
-import { History } from 'lucide-react'
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { History, Pencil, X } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import { CustomerHistoryDialog } from '../components/CustomerHistoryDialog'
-import { apiGet } from '../lib/api'
+import { apiGet, apiPatch } from '../lib/api'
 
 type Customer = {
   id: string
@@ -11,6 +11,13 @@ type Customer = {
   email: string | null
   appointmentCount: number
   lastAppointmentAt: string | null
+}
+
+type UpdatedCustomer = {
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
 }
 
 function normalize(value: string) {
@@ -23,6 +30,13 @@ export function CustomersPage() {
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
+  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editPhone, setEditPhone] = useState('')
+  const [editEmail, setEditEmail] = useState('')
+  const [editError, setEditError] = useState<string | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const editDialogRef = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
     if (!session) return
@@ -32,6 +46,64 @@ export function CustomersPage() {
         setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los clientes.')
       })
   }, [session])
+
+  useEffect(() => {
+    const dialog = editDialogRef.current
+    if (!dialog) return
+    if (editingCustomer && !dialog.open) dialog.showModal()
+    if (!editingCustomer && dialog.open) dialog.close()
+  }, [editingCustomer])
+
+  function openEdit(customer: Customer) {
+    setEditingCustomer(customer)
+    setEditName(customer.name)
+    setEditPhone(customer.phone && customer.phone !== 'Sin teléfono' ? customer.phone : '')
+    setEditEmail(customer.email ?? '')
+    setEditError(null)
+  }
+
+  function closeEdit() {
+    if (savingEdit) return
+    setEditingCustomer(null)
+    setEditError(null)
+  }
+
+  async function submitEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!session || !editingCustomer || savingEdit) return
+
+    const trimmedName = editName.trim()
+    if (!trimmedName) {
+      setEditError('Ingresá el nombre y apellido del cliente.')
+      return
+    }
+
+    setSavingEdit(true)
+    setEditError(null)
+    try {
+      const updated = await apiPatch<UpdatedCustomer>(
+        `/api/customers/${editingCustomer.id}`,
+        session.access_token,
+        {
+          name: trimmedName,
+          phone: editPhone.trim() || null,
+          email: editEmail.trim() || null,
+        },
+      )
+      setCustomers((prev) =>
+        prev.map((item) =>
+          item.id === updated.id
+            ? { ...item, name: updated.name, phone: updated.phone, email: updated.email }
+            : item,
+        ),
+      )
+      setEditingCustomer(null)
+    } catch (reason: unknown) {
+      setEditError(reason instanceof Error ? reason.message : 'No se pudo actualizar el cliente.')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
 
   const visibleCustomers = useMemo(() => {
     const normalizedQuery = normalize(query.trim())
@@ -88,7 +160,7 @@ export function CustomersPage() {
               <span>Contacto</span>
               <span>Turnos</span>
               <span>Última visita</span>
-              <span>Historial</span>
+              <span>Acciones</span>
             </div>
             {visibleCustomers.map((customer) => (
               <article
@@ -108,6 +180,19 @@ export function CustomersPage() {
                     : '—'}
                 </span>
                 <span className="clientes-historial-celda">
+                  <button
+                    type="button"
+                    className="clientes-historial-boton"
+                    aria-label={`Editar datos de ${customer.name}`}
+                    title="Editar cliente"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      openEdit(customer)
+                    }}
+                  >
+                    <Pencil size={14} strokeWidth={2} aria-hidden="true" />
+                    <span className="clientes-historial-texto">Editar</span>
+                  </button>
                   <button
                     type="button"
                     className="clientes-historial-boton"
@@ -142,6 +227,82 @@ export function CustomersPage() {
         accessToken={session?.access_token ?? null}
         onClose={() => setSelectedCustomer(null)}
       />
+      <dialog
+        ref={editDialogRef}
+        className="nuevo-turno-dialog"
+        aria-labelledby="editar-cliente-title"
+        onClose={closeEdit}
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        <div className="nuevo-turno-dialog-header">
+          <div>
+            <h1 id="editar-cliente-title">Editar cliente</h1>
+            <p>Actualizá el nombre, apellido o datos de contacto.</p>
+          </div>
+          <button
+            type="button"
+            className="icono-boton"
+            aria-label="Cerrar"
+            disabled={savingEdit}
+            onClick={closeEdit}
+          >
+            <X size={16} strokeWidth={1.8} />
+          </button>
+        </div>
+
+        <form className="modal-form" onSubmit={(event) => void submitEdit(event)}>
+          <label>
+            Nombre y apellido
+            <input
+              type="text"
+              required
+              maxLength={120}
+              placeholder="Ej. Nadia Pérez"
+              value={editName}
+              disabled={savingEdit}
+              onChange={(event) => setEditName(event.target.value)}
+            />
+          </label>
+          <label>
+            Teléfono
+            <input
+              type="tel"
+              placeholder="Ej. 351 555-5555"
+              value={editPhone}
+              disabled={savingEdit}
+              onChange={(event) => setEditPhone(event.target.value)}
+            />
+          </label>
+          <label>
+            Email (opcional)
+            <input
+              type="email"
+              placeholder="cliente@ejemplo.com"
+              value={editEmail}
+              disabled={savingEdit}
+              onChange={(event) => setEditEmail(event.target.value)}
+            />
+          </label>
+          {editError ? <p className="error">{editError}</p> : null}
+          <div className="modal-form-acciones">
+            <button
+              type="button"
+              className="secundario"
+              disabled={savingEdit}
+              onClick={closeEdit}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="primary"
+              disabled={savingEdit}
+            >
+              {savingEdit ? 'Guardando…' : 'Guardar cambios'}
+            </button>
+          </div>
+        </form>
+      </dialog>
     </div>
   )
 }
